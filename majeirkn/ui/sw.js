@@ -1,10 +1,10 @@
 /* Service worker da Majeirkn AI.
    A interface funciona offline (cache do shell); a API nunca e cacheada. */
-var CACHE = "majeirkn-ui-v3";
+var CACHE = "majeirkn-ui-v4";
 var SHELL = [
   "./",
   "./index.html",
-  "./app.js", "./defaults.js", "./context.js", "./storage.js",
+  "./app.js", "./defaults.js", "./context.js", "./storage.js", "./library.js",
   "./style.css",
   "./manifest.json",
   "./system.txt",

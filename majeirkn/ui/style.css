@@ -386,3 +386,4 @@ th, td { padding:6px; border:1px solid var(--muted); }
 .msg.me .bubble,pre { color:white; }
 .status[data-state="ok"] {color:var(--accent);}
 @media(prefers-reduced-motion:reduce) { * { animation:none!important; transition:none!important; } }
+#library input {width:100%;} #library {max-height:85dvh;} #library form {position:sticky;top:0;background:var(--panel);} #offline {padding:6px;font-size:.8rem;}

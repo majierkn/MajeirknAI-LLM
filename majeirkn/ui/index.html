@@ -48,6 +48,7 @@
   <button id="bottom" hidden>Voltar ao fim ↓</button>
   <div id="tools"><button id="manage" aria-label="Opções da conversa">•••</button><select id="mode" aria-label="Modo de tarefa"></select><small id="budget"></small></div>
   <footer id="composer">
+    <button id="attach" aria-label="Biblioteca e memória">＋</button>
     <textarea id="input" aria-label="Mensagem" rows="1" placeholder="Escreva sua pergunta&hellip;"
               enterkeyhint="send" autocomplete="off"></textarea>
     <button id="btn-stop" class="send stop" hidden>Parar</button>
@@ -89,8 +90,23 @@
   <div id="toast" role="status" class="toast" hidden></div>
   <script src="./defaults.js"></script>
   <script src="./context.js"></script>
+  <dialog id="library">
+    <form method="dialog"><button>Fechar</button></form>
+    <h2>Biblioteca local</h2>
+    <p id="project"></p>
+    <input type="file" id="document" aria-label="Anexar texto ou código">
+    <button id="cancel-import" hidden>Cancelar</button>
+    <p id="progress" role="status"></p>
+    <div id="files"></div>
+    <h3>Memória do projeto</h3>
+    <p>Fatos salvos serão usados nas próximas perguntas deste projeto.</p>
+    <div id="facts"></div>
+    <button id="remember">Salvar fato</button>
+    <p>Ferramentas locais</p><code>/calc 12 * 5<br>/converter 5 km m<br>/hora</code>
+  </dialog>
   <dialog id="options"><h2>Conversa</h2><div id="actions"></div><button id="close-options">Fechar</button></dialog>
   <script src="./storage.js"></script>
+  <script src="./library.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
