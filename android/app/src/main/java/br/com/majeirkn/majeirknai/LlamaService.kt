@@ -20,13 +20,23 @@ import java.io.File
  */
 class LlamaService : Service() {
 
+    enum class Phase { PREPARING, INSTALLING, VALIDATING, LOADING, READY, GENERATING, STOPPED, ERROR }
+
     companion object {
+        @Volatile var phase = Phase.PREPARING
+        @Volatile var identity = ""
+        @Volatile var failure = ""
+        @Volatile var live = false
         const val PORT = 8081
         const val ACTION_START = "br.com.majeirkn.action.START"
         const val ACTION_STOP = "br.com.majeirkn.action.STOP"
         const val EXTRA_MODEL_PATH = "model_path"
         private const val NOTIFICATION_ID = 1001
         fun start(context: Context, modelPath: String) {
+            if (!live) {
+                phase = Phase.LOADING
+                failure = ""
+            }
             context.startForegroundService(
                 Intent(context, LlamaService::class.java)
                     .setAction(ACTION_START)
@@ -53,8 +63,10 @@ class LlamaService : Service() {
             stopServer()
             return START_NOT_STICKY
         }
-        startServer(intent)
-        return START_STICKY
+        try { startServer(intent) } catch (_: Exception) {
+            fail("Falha ao preparar a IA local.")
+        }
+        return START_NOT_STICKY
     }
 
     // ---------------------------------------------------------------- inicio
@@ -68,16 +80,16 @@ class LlamaService : Service() {
 
         val modelPath = intent?.getStringExtra(EXTRA_MODEL_PATH)
         if (modelPath.isNullOrBlank() || !File(modelPath).canRead()) {
-            ServerLog.write(this, "modelo indisponivel: $modelPath")
-            stopServer()
+            fail("Modelo indisponível.")
             return
         }
 
         // A tela pode apagar durante uma resposta longa.
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MajeirknAI::server")
-            .apply { acquire(4 * 60 * 60 * 1000L) }
+            .apply { acquire(120000L) }
 
+        identity = "majeirkn-" + java.util.UUID.randomUUID()
         val nativeDir = File(applicationInfo.nativeLibraryDir)
         val webDir = prepareWebAssets()
         val command = buildCommand(nativeDir, webDir, modelPath)
@@ -88,24 +100,37 @@ class LlamaService : Service() {
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir.absolutePath }
                 .start()
-            ServerLog.write(this, "iniciado: ${command.joinToString(" ")}")
-            // Le a saida do llama-server: mostra o motivo real de qualquer falha
-            // (biblioteca ausente, modelo invalido...) e evita o pipe encher.
-            val started = process
+            live = true
+            val started = requireNotNull(process)
             Thread {
+                var reason = "Processo local encerrado. Abra novamente para recuperar a pergunta."
                 try {
-                    started?.inputStream?.bufferedReader()?.forEachLine { line ->
-                        ServerLog.write(this, line)
+                    started.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            when {
+                                "address already in use" in line.lowercase() -> reason = "Porta 8081 ocupada. Feche o outro servidor."
+                                "allocate" in line.lowercase() && "fail" in line.lowercase() -> reason = "Memória insuficiente."
+                                "invalid argument" in line.lowercase() -> reason = "Opção incompatível com o servidor."
+                            }
+                        }
                     }
-                    ServerLog.write(this, "processo encerrou, codigo=${started?.waitFor()}")
-                } catch (_: Exception) {
-                    // leitura interrompida ao parar o servico: nada a fazer
+                    started.waitFor()
+                } finally {
+                    android.os.Handler(mainLooper).post {
+                        if (process === started) fail(reason)
+                    }
                 }
-            }.apply { isDaemon = true; name = "llama-server-log" }.start()
-        } catch (error: Exception) {
-            ServerLog.write(this, "falha ao iniciar: ${error.message}")
-            stopServer()
+            }.start()
+        } catch (_: Exception) {
+            fail("Falha ao executar o servidor ARM64.")
         }
+    }
+
+    private fun fail(reason: String) {
+        failure = reason
+        phase = Phase.ERROR
+        ServerLog.write(this, reason)
+        stopServer()
     }
 
     /** Copia a interface web dos assets, onde o llama-server a serve com --path. */
@@ -136,6 +161,7 @@ class LlamaService : Service() {
         return listOf(
             File(nativeDir, "libllama-server.so").absolutePath,
             "--model", modelPath,
+            "--alias", identity,
             "--ctx-size", "2048",
             "--threads", threads.toString(),
             "--host", "127.0.0.1",
@@ -150,6 +176,8 @@ class LlamaService : Service() {
     // --------------------------------------------------------------- parada
 
     private fun stopServer() {
+        if (phase != Phase.ERROR) phase = Phase.STOPPED
+        live = false
         process?.destroy()
         process = null
         wakeLock?.takeIf { it.isHeld }?.release()
@@ -191,6 +219,9 @@ class LlamaService : Service() {
             .setContentText(getString(R.string.service_notification_text))
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentIntent(openIntent)
+            .addAction(android.R.drawable.ic_delete, "Parar IA", PendingIntent.getService(
+                this, 1, Intent(this, LlamaService::class.java).setAction(ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setOngoing(true)
             .build()
     }

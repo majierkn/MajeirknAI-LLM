@@ -25,7 +25,8 @@ def find_llama_server() -> Path | None:
     override = os.environ.get("LLAMA_SERVER")
     candidates = [
         Path(override).expanduser() if override else None,
-        Path.home() / "majeirkn-build" / "bin" / "llama-server",
+        Path(os.environ.get("LLAMA_BUILD_DIR", Path.home() / "majeirkn-build")).expanduser() / "current/bin/llama-server",
+        Path(os.environ.get("LLAMA_BUILD_DIR", Path.home() / "majeirkn-build")).expanduser() / "bin/llama-server",
         ROOT / "vendor" / "llama.cpp" / "build" / "bin" / "llama-server",
         ROOT / "llama.cpp" / "build" / "bin" / "llama-server",
     ]
@@ -123,7 +124,29 @@ class LlamaServer:
         if self.process is not None:
             raise ServerError("O servidor ja esta em execucao.")
 
+        import socket
+        import uuid
+        with socket.socket() as sock:
+            sock.settimeout(1)
+            if sock.connect_ex((self.config["host"], self.config["port"])) == 0:
+                raise ServerError("Porta ocupada. Use --attach somente para um servidor conhecido.")
+        try:
+            help_text = subprocess.check_output([self.binary, "--help"], stderr=subprocess.STDOUT, timeout=15, text=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ServerError("Servidor incompatível. Execute --doctor.") from exc
+        command = self.build_command()
+        for flag in ("--reasoning-budget", "--flash-attn", "--slot-save-path", "--cache-type-k", "--cache-type-v"):
+            if flag in command and flag not in help_text:
+                index = command.index(flag)
+                del command[index:index + 2]
+                print(f"Opção indisponível: {flag}")
+        if "--path" in command and "--path" not in help_text:
+            raise ServerError("Servidor sem --path. Atualize o runtime para usar a interface.")
+        self.identity = "majeirkn-" + uuid.uuid4().hex
+        command.extend(["--alias", self.identity])
         if self.log_path is not None:
+            if self.log_path.exists() and self.log_path.stat().st_size > 262144:
+                self.log_path.replace(self.log_path.with_suffix(".old"))
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             self._log_handle = self.log_path.open("a", encoding="utf-8", buffering=1)
 
@@ -138,7 +161,7 @@ class LlamaServer:
         self.started_at = time.monotonic()
         try:
             self.process = subprocess.Popen(
-                self.build_command(),
+                command,
                 stdout=self._log_handle or subprocess.DEVNULL,
                 stderr=subprocess.STDOUT if self._log_handle else subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL,
@@ -163,7 +186,8 @@ class LlamaServer:
             if self.process is not None and self.process.poll() is not None:
                 return False  # processo morreu
             if self.health():
-                return True
+                from .client import ChatClient
+                return ChatClient(self.base_url).props().get("model_alias") == self.identity
             time.sleep(1.0)
         return False
 

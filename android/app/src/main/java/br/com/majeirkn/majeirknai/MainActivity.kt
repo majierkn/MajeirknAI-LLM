@@ -1,5 +1,6 @@
 package br.com.majeirkn.majeirknai
 
+import br.com.majeirkn.majeirknai.LlamaService.Phase
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Bundle
@@ -52,6 +53,11 @@ class MainActivity : AppCompatActivity() {
 
         download = findViewById(R.id.download)
         download.setOnClickListener { install(null) }
+        if (LlamaService.live) {
+            waitForServer()
+            return
+        }
+        LlamaService.phase = Phase.VALIDATING
         if (!model.exists()) {
             if (bundled) install(null) else offerModel()
             return
@@ -83,6 +89,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun install(uri: Uri?) {
         if (copyingModel) return
+        LlamaService.phase = Phase.INSTALLING
         copyingModel = true
         download.visibility = View.GONE
         pickModelButton.visibility = View.GONE
@@ -161,7 +168,8 @@ class MainActivity : AppCompatActivity() {
             val deadline = android.os.SystemClock.elapsedRealtime() + 300000
             var ready = false
             while (!Thread.currentThread().isInterrupted && android.os.SystemClock.elapsedRealtime() < deadline) {
-                if (probeHealth(LlamaService.baseUrl())) {
+                if (LlamaService.phase == Phase.ERROR || LlamaService.phase == Phase.STOPPED) break
+                if (LlamaService.live && probeHealth(LlamaService.baseUrl())) {
                     ready = true
                     break
                 }
@@ -172,24 +180,43 @@ class MainActivity : AppCompatActivity() {
                     if (ready) {
                         findViewById<View>(R.id.loading).visibility = View.GONE
                         webView.visibility = View.VISIBLE
+                        LlamaService.phase = Phase.READY
+                        webView.postDelayed(monitor, 500)
                         webView.loadUrl(LlamaService.baseUrl())
                     } else {
-                        offerModel(getString(R.string.server_failed) + "\n" + ServerLog.read(this).takeLast(200))
+                        offerModel(LlamaService.failure.ifBlank { "Servidor indisponível. Confira a porta 8081." })
                     }
                 }
             }
         }
     }
 
+    private val monitor = object : Runnable {
+        override fun run() {
+            if (isDestroyed || isFinishing) return
+            if (!LlamaService.live) {
+                webView.visibility = View.GONE
+                findViewById<View>(R.id.loading).visibility = View.VISIBLE
+                status.visibility = View.VISIBLE
+                offerModel(LlamaService.failure.ifBlank { "IA interrompida." })
+                download.text = "Reiniciar IA"
+                download.setOnClickListener { download.visibility = View.GONE; startServer(model.absolutePath) }
+            } else webView.postDelayed(this, 500)
+        }
+    }
+
     private fun probeHealth(base: String): Boolean {
         return try {
-            val connection = java.net.URL(base + "health").openConnection() as java.net.HttpURLConnection
+            val connection = java.net.URL(base + "props").openConnection() as java.net.HttpURLConnection
             connection.connectTimeout = 3000
             connection.readTimeout = 3000
             connection.requestMethod = "GET"
-            val ok = connection.responseCode == 200
-            connection.disconnect()
-            ok
+            connection.instanceFollowRedirects = false
+            try {
+                connection.responseCode == 200 && connection.inputStream.bufferedReader().use {
+                    org.json.JSONObject(it.readText()).optString("model_alias") == LlamaService.identity
+                }
+            } finally { connection.disconnect() }
         } catch (_: Exception) {
             false
         }
@@ -202,7 +229,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         copyExecutor.shutdownNow()
-        stopService(android.content.Intent(this, LlamaService::class.java))
+        webView.removeCallbacks(monitor)
         super.onDestroy()
     }
 }

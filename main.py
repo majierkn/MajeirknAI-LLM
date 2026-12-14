@@ -32,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="majeirkn",
         description="Assistente local em portugues do Brasil usando llama.cpp.",
     )
+    parser.add_argument("--doctor", action="store_true", help="diagnóstico local em JSON")
     parser.add_argument("--config", type=Path, default=None,
                         help="caminho do config.json (padrao: o do projeto)")
     parser.add_argument("--new", action="store_true",
@@ -93,25 +94,26 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     model_path = config_mod.resolve_model_path(config)
-    if not model_path.is_file():
+    from majeirkn.doctor import integrity, report
+    if args.doctor:
+        return report(config, model_path)
+    if args.attach and args.bench:
+        print("Execute o benchmark sem --attach.")
+        return 2
+    if not args.attach and not model_path.is_file():
         print("[Majeirkn AI] Modelo GGUF nao encontrado.", file=sys.stderr)
         print(f"Caminho esperado: {model_path}", file=sys.stderr)
         print("Execute: bash scripts/download_model.sh", file=sys.stderr)
         return 2
 
+    if not args.attach and integrity(model_path).startswith("SHA"):
+        print("SHA incorreto. Verifique o modelo antes de iniciar.")
+        return 2
     if args.bench:
         variants = args.variants.split(",") if args.variants else None
         return bench_mod.main(args.config, variants, args.max_tokens)
 
     data_dir = config_mod.data_dir(config)
-    store = SessionStore(data_dir / "sessions")
-
-    try:
-        session, resumed = prepare_session(store, args, model_path.name)
-    except ConfigExit as exc:
-        print(f"[Majeirkn AI] {exc}", file=sys.stderr)
-        return 2
-
     # Diretorio da interface web (pagina propria do projeto).
     ui_dir = (args.ui_dir or config_mod.ROOT / "majeirkn" / "ui").resolve()
     web_mode = bool(args.web)
@@ -124,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  export LLAMA_SERVER=/caminho/para/llama-server", file=sys.stderr)
         return 2
 
-    warning = config_mod.memory_warning(config, model_path)
+    warning = None if args.attach else config_mod.memory_warning(config, model_path)
     if warning:
         print(f"[Majeirkn AI] Atencao: {warning}", file=sys.stderr)
 
@@ -159,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         client = ChatClient(f"http://{config['host']}:{config['port']}")
         session_server = _AttachedServer(config)
-    if not client.health():
+    if not client.health() or (args.attach and not client.props().get("model_path")):
         where = client.base_url
         print(f"[Majeirkn AI] Nenhum llama-server respondendo em {where}", file=sys.stderr)
         if server is not None:
@@ -169,6 +171,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if web_mode:
             return run_web(client, args)
+        store = SessionStore(data_dir / "sessions")
+
+        try:
+            session, resumed = prepare_session(store, args, model_path.name)
+        except ConfigExit as exc:
+            print(f"[Majeirkn AI] {exc}", file=sys.stderr)
+            return 2
+
         repl = Repl(config, session_server, client, store, session)
         if resumed:
             repl.resume_current()
@@ -192,7 +202,7 @@ def run_web(client: ChatClient, args: argparse.Namespace) -> int:
     try:
         while True:
             time.sleep(1.0)
-            if not client.health():
+            if not client.health() or (args.attach and not client.props().get("model_path")):
                 print("[Majeirkn AI] O servidor parou de responder.", file=sys.stderr)
                 return 1
     except KeyboardInterrupt:
