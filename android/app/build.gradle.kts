@@ -11,8 +11,8 @@ android {
         applicationId = "br.com.majeirkn.majeirknai"
         minSdk = 28          // Android 9.0: alinhado ao runtime Android NDK (API 28)
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 2
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -31,7 +31,14 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
-    // Os binarios do llama.cpp entram em app/src/main/jniLibs/arm64-v8a/.
+    sourceSets["main"].jniLibs.setSrcDirs(listOf(rootProject.file("build/runtime")))
+    if (providers.gradleProperty("offlineModel").isPresent) {
+        sourceSets["main"].assets.srcDir(rootProject.file("build/offline"))
+    }
+    androidResources {
+        noCompress += "gguf"
+        ignoreAssetsPattern = "arm64-v8a"
+    }
     // O pacote nao usa JNI: o llama-server e executado como processo filho.
     packaging {
         jniLibs.useLegacyPackaging = true
@@ -44,4 +51,12 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.android.material:material:1.12.0")
+}
+
+tasks.named("preBuild") {
+    doFirst {
+        check(rootProject.file("build/runtime/arm64-v8a/libllama-server.so").isFile) {
+            "Execute bash prepare-runtime.sh antes de compilar."
+        }
+    }
 }

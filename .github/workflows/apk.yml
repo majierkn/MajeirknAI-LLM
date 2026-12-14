@@ -15,9 +15,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    env:
-      NDK_VERSION: "29.0.14206865"
-      ANDROID_PLATFORM: "android-28"
     steps:
       - name: Baixar o projeto
         uses: actions/checkout@v4
@@ -28,106 +25,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Configurar Android SDK e NDK
+      - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Instalar Android NDK
-        shell: bash
+      - name: Preparar runtime ARM64 e interface
         run: |
-          set -Eeuo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "ndk;${NDK_VERSION}"
-          echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-
-      - name: Instalar ferramentas de build
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build build-essential binutils file
-
-      - name: Obter llama.cpp oficial
-        run: git clone --depth 1 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
-
-      - name: Compilar llama-server portátil para Android ARM64
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          SRC="$RUNNER_TEMP/llama.cpp"
-          BUILD="$RUNNER_TEMP/llama-build-android"
-          INSTALL="$RUNNER_TEMP/llama-install"
-
-          cmake -S "$SRC" -B "$BUILD" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM="$ANDROID_PLATFORM" \
-            -DCMAKE_ANDROID_STL_TYPE=c++_static \
-            -DGGML_CPU_KLEIDIAI=ON \
-            -DGGML_NATIVE=OFF \
-            -DGGML_OPENMP=OFF \
-            -DGGML_LLAMAFILE=OFF \
-            -DLLAMA_OPENSSL=OFF \
-            -DLLAMA_BUILD_SERVER=ON \
-            -DLLAMA_BUILD_EXAMPLES=OFF \
-            -DLLAMA_BUILD_TESTS=OFF
-
-          cmake --build "$BUILD" --config Release --target llama-server --parallel 2
-          cmake --install "$BUILD" --prefix "$INSTALL" --config Release
-
-          SERVER="$INSTALL/bin/llama-server"
-          if [[ ! -s "$SERVER" ]]; then SERVER="$BUILD/bin/llama-server"; fi
-          if [[ ! -s "$SERVER" ]]; then
-            echo "::error::llama-server nao foi instalado nem encontrado no diretorio de build."
-            find "$INSTALL" "$BUILD/bin" -maxdepth 4 -type f -print || true
-            exit 1
-          fi
-
-          ASSETS="$GITHUB_WORKSPACE/android/app/src/main/assets/arm64-v8a"
-          JNI="$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a"
-          rm -rf "$ASSETS" "$JNI"
-          mkdir -p "$ASSETS" "$JNI"
-          for LIBDIR in "$INSTALL/lib" "$INSTALL/lib64"; do
-            if [[ -d "$LIBDIR" ]]; then
-              find "$LIBDIR" -maxdepth 1 -type f -name '*.so*' -exec cp -L {} "$ASSETS/" \;
-            fi
-          done
-          install -m 0755 "$SERVER" "$JNI/libllama-server.so"
-
-          echo "ASSETS_DIR=$ASSETS" >> "$GITHUB_ENV"
-          echo "SERVER_FILE=$JNI/libllama-server.so" >> "$GITHUB_ENV"
-
-      - name: Validar ELF e dependencias Android
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          file "$SERVER_FILE"
-          readelf -h "$SERVER_FILE" | grep -q 'Machine:.*AArch64' || {
-            echo "::error::O executavel llama-server nao e AArch64."; exit 1;
-          }
-
-          for lib in "$ASSETS_DIR"/*.so*; do
-            [[ -e "$lib" ]] || continue
-            readelf -h "$lib" | grep -q 'Machine:.*AArch64' || {
-              echo "::error::Biblioteca nao e AArch64: $lib"; exit 1;
-            }
-          done
-
-          echo "Dependencias dinamicas do servidor:"
-          readelf -d "$SERVER_FILE" | grep NEEDED || true
-          if readelf -d "$SERVER_FILE" | grep -Eiq 'lib(OpenCL|ssl|crypto|ggml-hexagon|ggml-htp)'; then
-            echo "::error::O servidor CPU nao pode depender de OpenCL, OpenSSL ou backend Qualcomm."; exit 1;
-          fi
-          echo "Runtime ARM64 CPU validado. Nenhum binario Snapdragon/Hexagon foi utilizado."
-
-      - name: Copiar interface web e licencas
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          ASSETS="android/app/src/main/assets"
-          mkdir -p "$ASSETS/webui" "$ASSETS/licenses"
-          cp -a majeirkn/ui/. "$ASSETS/webui/"
-          cp LICENSE "$ASSETS/licenses/majeirkn-MIT.txt"
-          curl --fail --location https://raw.githubusercontent.com/ggml-org/llama.cpp/master/LICENSE \
-            -o "$ASSETS/licenses/llama.cpp-MIT.txt"
+          bash android/prepare-runtime.sh
+          cp -a majeirkn/ui/. android/app/src/main/assets/webui/
 
       - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4

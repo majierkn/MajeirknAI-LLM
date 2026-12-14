@@ -1,6 +1,6 @@
 /* Service worker da Majeirkn AI.
    A interface funciona offline (cache do shell); a API nunca e cacheada. */
-var CACHE = "majeirkn-ui-v1";
+var CACHE = "majeirkn-ui-v2";
 var SHELL = [
   "./",
   "./index.html",
@@ -31,7 +31,7 @@ self.addEventListener("activate", function (event) {
     caches.keys().then(function (names) {
       return Promise.all(
         names.map(function (name) {
-          if (name !== CACHE) { return caches.delete(name); }
+          if (name.startsWith("majeirkn-ui-") && name !== CACHE) { return caches.delete(name); }
           return undefined;
         })
       );
@@ -56,16 +56,20 @@ self.addEventListener("fetch", function (event) {
   var url = new URL(request.url);
   if (isApi(url)) { return; }  // respostas do modelo nunca vem do cache
 
-  event.respondWith(
-    caches.match(request).then(function (hit) {
-      if (hit) { return hit; }
-      return fetch(request).then(function (response) {
-        if (response && response.ok && url.origin === self.location.origin) {
-          var copy = response.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
-        }
+  if (!SHELL.some(function (asset) {
+    return new URL(asset, self.location.href).href === url.href;
+  })) { return; }
+
+  event.respondWith(caches.open(CACHE).then(async function (cache) {
+    try {
+      var response = await fetch(request, { cache: "no-cache" });
+      if (response.ok) {
+        await cache.put(request, response.clone()).catch(function () {});
         return response;
-      });
-    })
-  );
+      }
+      return (await cache.match(request)) || response;
+    } catch (err) {
+      return (await cache.match(request)) || Response.error();
+    }
+  }));
 });

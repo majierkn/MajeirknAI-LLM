@@ -19,6 +19,9 @@
         android:padding="24dp">
 
         <ProgressBar
+            style="?android:attr/progressBarStyleHorizontal"
+            android:max="100"
+            android:minWidth="220dp"
             android:id="@+id/progress"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -33,6 +36,14 @@
             android:text="@string/loading_model"
             android:textColor="#E8EEFB"
             android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/download"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Baixar Qwen3.5-2B"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/pick_model"

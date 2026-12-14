@@ -13,3 +13,9 @@ MajeirknAI-LLM.zip
 
 # Runtime distribuído pela GitHub Release
 dist/*.tar.gz
+
+models/*.gguf.part
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

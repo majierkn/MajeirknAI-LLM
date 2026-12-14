@@ -1,53 +1,32 @@
-# Majeirkn AI para Android (ARM64 CPU)
+# Majeirkn AI 0.3.0 para Android
 
-O aplicativo executa `llama-server` como processo filho e abre a interface web local em `http://127.0.0.1:8081`.
+O aplicativo usa o Qwen3.5-2B Q4_K_M em Android 9 ou superior com sistema ARM64. O servidor roda no próprio aparelho. A velocidade e a memória disponível variam conforme o dispositivo.
 
-## Compatibilidade do dispositivo
+## Primeiro uso
 
-O build fornecido pelo workflow é um runtime Android `arm64-v8a` portável, com backend CPU e KleidiAI opcional. Ele não usa OpenCL, Hexagon, HTP nem bibliotecas exclusivas de Snapdragon. Isso permite gerar um APK para aparelhos ARM64 com diferentes fabricantes de SoC, incluindo dispositivos MediaTek, desde que tenham memória suficiente para o modelo escolhido.
+- **APK offline** — o aplicativo instala automaticamente o modelo que vem no APK. Reserve cerca de 5 GB livres antes de baixar para acomodar o instalador, o aplicativo e a cópia privada do modelo.
+- **APK menor** — toque em **Baixar Qwen3.5-2B** com Wi-Fi ou em **Escolher o arquivo GGUF** para importar a mesma versão. Mantenha o app aberto. Se a conexão cair, toque novamente em baixar. A retomada depende do suporte do servidor a intervalos HTTP.
 
-O Samsung Galaxy M53 5G (SM-M536B) usa MediaTek Dimensity 900; por isso, o pacote Snapdragon/Qualcomm enviado anteriormente não é usado neste build. O novo runtime é compilado a partir do código oficial do llama.cpp com Android NDK, para CPU ARM64 genérica.
+O aplicativo verifica os 1.312.165.056 bytes e o SHA-256 antes de substituir o arquivo anterior. O mesmo teste identifica modelos antigos na abertura. O arquivo exato é [Qwen3.5-2B-Q4_K_M.gguf](https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF/resolve/377fa65bb36aa83414de1ab3b40f6f15b0324cdc/Qwen3.5-2B-Q4_K_M.gguf).
 
-## Como o runtime é compilado
+As versões de teste usam uma chave de depuração. Se a assinatura anterior for diferente, o Android bloqueará a atualização. Antes de desinstalar uma versão antiga, salve as conversas importantes, pois a desinstalação remove os dados privados.
 
-O workflow usa Android NDK e CMake com as opções recomendadas pelo projeto oficial llama.cpp para Android:
+## Compilação
 
-- ABI `arm64-v8a` e plataforma Android 28 (API 28).
-- `GGML_NATIVE=OFF`, necessário em compilação cruzada.
-- `GGML_OPENMP=OFF` e `GGML_LLAMAFILE=OFF` para evitar dependências não suportadas nessa configuração.
-- `LLAMA_OPENSSL=OFF`, porque OpenSSL não faz parte da API nativa estável do Android NDK.
-- `GGML_CPU_KLEIDIAI=ON`, com seleção de kernels compatíveis em tempo de execução.
-
-O executável PIE é instalado em `app/src/main/jniLibs/arm64-v8a/libllama-server.so`. Com `extractNativeLibs=true`, o Android extrai o arquivo em `ApplicationInfo.nativeLibraryDir`, onde o serviço o inicia. Isso evita o erro 13 associado à execução de binários copiados para `filesDir`.
-
-Bibliotecas compartilhadas, se existirem no prefixo de instalação, ficam em `app/src/main/assets/arm64-v8a/` e são copiadas para `filesDir/bin`. O serviço mantém compatibilidade com SONAMEs versionados de builds antigos e ignora aliases quando o arquivo de destino não existe.
-
-## Gerar o APK no GitHub
-
-1. Abra o repositório `majierkn/MajeirknAI-LLM` no GitHub.
-2. Entre na aba **Actions**.
-3. Selecione **APK Android ARM64 (CPU)**.
-4. Clique em **Run workflow** e confirme.
-5. Quando terminar com sucesso, abra a execução e baixe o artefato `majeirkn-apk-arm64-cpu`.
-
-Não é necessário enviar o runtime Snapdragon, configurar uma URL de tarball ou criar o segredo `MAJEIRKN_RUNTIME_URL`: o GitHub Actions compila o llama.cpp para Android ARM64 durante o build.
-
-## Modelo de IA
-
-O APK não inclui pesos GGUF. No primeiro uso, selecione um arquivo `.gguf` acessível ao aplicativo. O tamanho do modelo, quantização, contexto e memória livre determinam se ele consegue carregar e responder. Comece com um modelo pequeno e quantizado.
-
-## Requisitos e observações
-
-- Android 9 (API 28) ou mais recente.
-- ABI `arm64-v8a`.
-- Espaço livre para o APK, modelo e cache; RAM suficiente para o modelo.
-- Build de depuração assinado com a chave de debug do Gradle; não é uma versão assinada para publicação na Play Store.
-- Uma execução verde no GitHub Actions comprova a compilação, mas ainda é necessário instalar e testar o APK em um aparelho real. O desempenho varia conforme CPU, RAM, temperatura e tamanho do GGUF.
-
-## Preparação manual dos assets
-
-Depois de compilar e instalar o llama.cpp com Android NDK, é possível preparar os assets localmente:
+Use JDK 17, Gradle 8.9, SDK Android 34, Build Tools 34.0.0, Bash, curl e readelf. Na pasta android, execute os comandos abaixo. A preparação verifica o pacote oficial llama.cpp b13267 para CPU ARM64 e as dependências nativas. O Android instala os binários em nativeLibraryDir.
 
 ```bash
-LLAMA_INSTALL_DIR=/caminho/para/install bash scripts/pack_apk_assets.sh
+bash prepare-runtime.sh
+gradle assembleDebug
 ```
+
+Para incluir o modelo no APK, execute também os comandos abaixo. O arquivo de saída é substituído, então copie a versão menor antes se quiser manter as duas.
+
+```bash
+bash ../scripts/download_model.sh
+mkdir -p build/offline
+cp ../models/Qwen3.5-2B-Q4_K_M.gguf build/offline/
+gradle assembleDebug -PofflineModel
+```
+
+O resultado fica em `app/build/outputs/apk/debug/app-debug.apk`. O workflow APK Android ARM64 (CPU) produz a versão menor. Para validar no aparelho, abra a versão offline em modo avião, aguarde a instalação, envie duas perguntas relacionadas e reabra o aplicativo para conferir o histórico.

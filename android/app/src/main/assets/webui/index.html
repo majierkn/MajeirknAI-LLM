@@ -24,6 +24,7 @@
       <span>Conversas</span>
       <button id="btn-close-drawer" class="icon-btn" aria-label="Fechar">&times;</button>
     </div>
+    <input id="search" type="search" placeholder="Buscar nas conversas" aria-label="Buscar nas conversas">
     <ul id="conv-list" class="conv-list"></ul>
   </aside>
 
@@ -41,7 +42,7 @@
   </div>
 
   <footer id="composer">
-    <textarea id="input" rows="1" placeholder="Escreva sua pergunta&hellip;"
+    <textarea id="input" aria-label="Mensagem" rows="1" placeholder="Escreva sua pergunta&hellip;"
               enterkeyhint="send" autocomplete="off"></textarea>
     <button id="btn-stop" class="send stop" hidden>Parar</button>
     <button id="btn-send" class="send">Enviar</button>
@@ -53,8 +54,8 @@
       <button id="btn-close-settings" class="icon-btn" aria-label="Fechar">&times;</button>
     </div>
     <label class="field">
-      <span>Criatividade (temperature) <b id="val-temperature">0.70</b></span>
-      <input id="opt-temperature" type="range" min="0.1" max="1.5" step="0.05" value="0.7">
+      <span>Criatividade (temperature) <b id="val-temperature">0.10</b></span>
+      <input id="opt-temperature" type="range" min="0.1" max="1.5" step="0.05" value="0.1">
     </label>
     <label class="field">
       <span>Amplitude (top_p) <b id="val-top_p">0.80</b></span>
@@ -64,11 +65,11 @@
       <span>Tamanho da resposta (max_tokens) <b id="val-max_tokens">512</b></span>
       <input id="opt-max_tokens" type="range" min="64" max="1024" step="32" value="512">
     </label>
-    <p class="hint">Os ajustes valem para as proximas respostas e ficam salvos neste aparelho.</p>
+    <p class="hint">Os ajustes valem para as próximas respostas e ficam salvos neste aparelho.</p>
     <div class="model-info" id="model-info"></div>
   </section>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" role="status" class="toast" hidden></div>
   <script src="./app.js"></script>
 </body>
 </html>

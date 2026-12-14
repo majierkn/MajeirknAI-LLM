@@ -6,7 +6,7 @@
   var STORE_SETTINGS = "majeirkn.settings.v1";
   var STORE_CURRENT = "majeirkn.current.v1";
   // Limita o historico enviado: prompt grande = resposta lenta no celular.
-  var MAX_HISTORY = 20;
+  var MAX_HISTORY = 19; // nove pares completos e a pergunta atual
 
   var SYSTEM_FALLBACK =
     "Voce e Majeirkn AI, um assistente de inteligencia artificial local. " +
@@ -18,7 +18,7 @@
   var state = {
     convs: [],
     currentId: null,
-    settings: { temperature: 0.7, top_p: 0.8, max_tokens: 512 },
+    settings: { temperature: 0.1, top_p: 0.8, max_tokens: 512 },
     busy: false,
     abort: null
   };
@@ -105,8 +105,11 @@
   }
 
   function saveConvs() {
-    try { localStorage.setItem(STORE_CONVS, JSON.stringify(state.convs)); }
-    catch (err) { /* modo privado do navegador: segue sem persistir */ }
+    try {
+      localStorage.setItem(STORE_CONVS, JSON.stringify(state.convs));
+      localStorage.setItem(STORE_CURRENT, state.currentId);
+    }
+    catch (err) { toast("Não foi possível salvar o histórico neste navegador."); }
   }
 
   function loadSettings() {
@@ -147,7 +150,10 @@
 
   function renderConvList() {
     el["conv-list"].innerHTML = "";
-    state.convs.slice(0, 30).forEach(function (conv) {
+    var query = document.getElementById("search").value.trim().toLowerCase();
+    state.convs.forEach(function (conv) {
+      if (query && !conv.title.toLowerCase().includes(query) &&
+          !conv.messages.some(function (msg) { return msg.content.toLowerCase().includes(query); })) { return; }
       var li = document.createElement("li");
       if (conv.id === state.currentId) { li.className = "active"; }
       var title = document.createElement("div");
@@ -159,7 +165,13 @@
       meta.textContent = count + (count === 1 ? " pergunta" : " perguntas");
       li.appendChild(title);
       li.appendChild(meta);
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      li.onkeydown = function (event) {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); li.click(); }
+      };
       li.onclick = function () {
+        if (state.busy) { toast("Pare a resposta antes de trocar de conversa."); return; }
         state.currentId = conv.id;
         try { localStorage.setItem(STORE_CURRENT, conv.id); } catch (err) { /* ignora */ }
         renderAll();
@@ -174,7 +186,7 @@
     wrap.className = "msg " + (role === "user" ? "me" : "ai") + (pending ? " pending" : "");
     var label = document.createElement("div");
     label.className = "role";
-    label.textContent = role === "user" ? "Voce" : "Majeirkn AI";
+    label.textContent = role === "user" ? "Você" : "Majeirkn AI";
     var body = document.createElement("div");
     body.className = "bubble";
     body.innerHTML = renderMarkdown(text);
@@ -190,6 +202,23 @@
     conv.messages.forEach(function (msg) {
       if (msg.role === "system") { return; }
       var node = bubble(msg.role, msg.content, false);
+      if (msg.role === "assistant") {
+        var copy = document.createElement("button");
+        copy.className = "action";
+        copy.textContent = "Copiar";
+        copy.onclick = async function () {
+          try { await navigator.clipboard.writeText(msg.content); toast("Resposta copiada."); }
+          catch (err) { toast("Selecione o texto para copiar."); }
+        };
+        node.wrap.appendChild(copy);
+      }
+      if (msg.role === "user" && msg === conv.messages[conv.messages.length - 1] && !state.busy) {
+        var retry = document.createElement("button");
+        retry.className = "action";
+        retry.textContent = "Tentar novamente";
+        retry.onclick = function () { send(true); };
+        node.wrap.appendChild(retry);
+      }
       el.chat.appendChild(node.wrap);
     });
     scrollToEnd();
@@ -205,7 +234,7 @@
     state.busy = busy;
     el["btn-send"].hidden = busy;
     el["btn-stop"].hidden = !busy;
-    el.input.disabled = false;
+    el["btn-new"].disabled = busy;
   }
 
   /* ------------------------------------------------------------------- API */
@@ -236,7 +265,7 @@
         if (!props) { return; }
         var path = props.model_path || "";
         var name = path.split("/").pop() || "modelo";
-        var ctx = props.n_ctx || "?";
+        var ctx = props.n_ctx || (props.default_generation_settings || {}).n_ctx || "?";
         el["model-info"].textContent =
           "Modelo: " + name + "\nContexto: " + ctx + " tokens\nExecucao: local, offline";
       })
@@ -251,6 +280,8 @@
       temperature: state.settings.temperature,
       top_p: state.settings.top_p,
       max_tokens: state.settings.max_tokens,
+      repeat_penalty: 1.0,
+      chat_template_kwargs: { enable_thinking: false },
       cache_prompt: true
     };
 
@@ -262,6 +293,14 @@
     }).then(function (res) {
       if (!res.ok || !res.body) {
         return res.text().then(function (body) {
+          if ([400, 413].includes(res.status) && /exceed_context_size|context (size|length)|n_ctx/i.test(body)) {
+            if (messages.length <= 2) { throw new Error("Pergunta muito longa. Divida o texto em partes menores."); }
+            // Reduz só o contexto enviado, sem apagar o histórico local.
+            var start = Math.ceil(messages.length / 2);
+            while (start < messages.length - 1 && messages[start].role !== "user") { start++; }
+            toast("Contexto cheio. Usando as mensagens mais recentes.");
+            return streamChat([messages[0]].concat(messages.slice(start)), signal, onDelta);
+          }
           throw new Error("servidor respondeu " + res.status + ": " + body.slice(0, 160));
         });
       }
@@ -272,8 +311,7 @@
 
       function pump() {
         return reader.read().then(function (chunk) {
-          if (chunk.done) { return info; }
-          buffer += decoder.decode(chunk.value, { stream: true });
+          buffer += chunk.done ? decoder.decode() + "\n" : decoder.decode(chunk.value, { stream: true });
           var index;
           while ((index = buffer.indexOf("\n")) >= 0) {
             var line = buffer.slice(0, index).trim();
@@ -282,11 +320,19 @@
             var data = line.slice(5).trim();
             if (data === "[DONE]") { return info; }
             var parsed;
-            try { parsed = JSON.parse(data); } catch (err) { continue; }
+            try { parsed = JSON.parse(data); } catch (err) { throw new Error("Resposta inválida do servidor."); }
+            if (parsed.error) { throw new Error(parsed.error.message || "Erro ao gerar resposta."); }
             if (parsed.usage) { info.usage = parsed.usage; }
             if (parsed.timings) { info.timings = parsed.timings; }
-            var delta = (parsed.choices || [{}])[0].delta || {};
+            var choice = (parsed.choices || [])[0];
+            if (!choice) { continue; }
+            if (choice.finish_reason) { info.finish = choice.finish_reason; }
+            var delta = choice.delta || {};
             if (delta.content) { onDelta(delta.content); }
+          }
+          if (chunk.done) {
+            if (!info.finish) { throw new Error("Conexão interrompida durante a resposta."); }
+            return info;
           }
           return pump();
         });
@@ -297,19 +343,21 @@
 
   /* ------------------------------------------------------------------ acoes */
 
-  function send() {
-    var text = el.input.value.trim();
-    if (!text || state.busy) { return; }
-
+  function send(retry) {
+    if (state.busy) { return; }
     var conv = currentConv() || newConv();
-    if (conv.title === "Nova conversa" && conv.messages.length === 0) {
-      conv.title = text.split("\n")[0].slice(0, 50);
+    if (retry !== true) {
+      var text = el.input.value.trim();
+      if (!text) { return; }
+      if (!conv.messages.length) { conv.title = text.split("\n")[0].slice(0, 50); }
+      conv.messages.push({ role: "user", content: text });
+      el.input.value = "";
+      autoGrow();
     }
-    conv.messages.push({ role: "user", content: text });
     conv.updated = Date.now();
-
-    el.input.value = "";
-    autoGrow();
+    state.convs.splice(state.convs.indexOf(conv), 1);
+    state.convs.unshift(conv);
+    saveConvs();
     setBusy(true);
     renderAll();
 
@@ -318,7 +366,10 @@
     scrollToEnd();
 
     var messages = [{ role: "system", content: systemPrompt }]
-      .concat(conv.messages.slice(-MAX_HISTORY));
+      .concat(conv.messages.filter(function (msg, i, all) {
+        return msg.role === "assistant" || (msg.role === "user" &&
+          (i === all.length - 1 || all[i + 1].role === "assistant"));
+      }).slice(-MAX_HISTORY));
     var controller = new AbortController();
     state.abort = controller;
     var answer = "";
@@ -328,30 +379,20 @@
       pendingNode.body.innerHTML = renderMarkdown(answer);
       scrollToEnd();
     }).then(function (info) {
+      if (!answer.trim()) { throw new Error("O modelo não retornou texto. Tente novamente."); }
       conv.messages.push({ role: "assistant", content: answer });
-      conv.updated = Date.now();
-      saveConvs();
-      renderAll();
-      var speed = info.timings && info.timings.predicted_per_second;
-      if (speed) {
-        var line = document.createElement("div");
-        line.className = "timing";
-        line.textContent = parseFloat(speed).toFixed(1) + " tok/s";
-        pendingNode.wrap.appendChild(line);
-      }
+      if (info.finish === "length") { toast("Limite de resposta atingido. Peça para continuar."); }
     }).catch(function (err) {
-      pendingNode.wrap.remove();
-      if (err && err.name === "AbortError") {
-        toast("Geracao parada.");
-        if (answer) { conv.messages.push({ role: "assistant", content: answer }); }
+      if (err.name === "AbortError") {
+        if (answer.trim()) { conv.messages.push({ role: "assistant", content: answer }); }
+        toast("Geração interrompida.");
       } else {
-        toast(err && err.message ? err.message : "Falha ao conversar com o servidor.");
-        conv.messages.pop(); // remove a pergunta que nao obteve resposta
+        toast(err.message || "Falha ao conversar com o servidor.");
       }
+    }).finally(function () {
+      setBusy(false);
       saveConvs();
       renderAll();
-    }).then(function () {
-      setBusy(false);
       state.abort = null;
       el.input.focus();
     });
@@ -409,7 +450,11 @@
       if (!document.hidden) { checkHealth(); }
     });
 
-    el["btn-send"].onclick = send;
+    document.getElementById("search").oninput = renderConvList;
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { openPanel(null); }
+    });
+    el["btn-send"].onclick = function () { send(); };
     el["btn-stop"].onclick = stop;
     el["btn-new"].onclick = function () { newConv(); el.input.focus(); };
     el["btn-menu"].onclick = function () { openPanel("drawer"); };
@@ -419,7 +464,7 @@
 
     el.input.addEventListener("input", autoGrow);
     el.input.addEventListener("keydown", function (event) {
-      if (event.key === "Enter" && !event.shiftKey) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         send();
       }

@@ -1,10 +1,12 @@
-# Majeirkn AI — LLM local (protótipo v0.1)
+# Majeirkn AI — LLM local
 
-Projeto inicial para executar um modelo de linguagem localmente no Android/Termux, sem chave de API e sem enviar as conversas para um servidor remoto.
+Projeto para executar um modelo de linguagem localmente no Android/Termux, sem chave de API e sem enviar as conversas para um servidor remoto.
 
 ## O que este projeto é
 
-- Interface de conversa no terminal, em português do Brasil.
+- Chat em português no terminal ou no navegador com `python main.py --web`.
+- Na interface web, busque conversas pelo conteúdo, copie respostas e use **Tentar novamente** após falhas. O histórico fica no armazenamento local do navegador. Quando o contexto excede o limite do servidor, a interface tenta reenviar apenas as mensagens recentes.
+- O código do aplicativo Android e as instruções de compilação ficam em [android](android/README.md).
 - Inferência local com `llama.cpp`.
 - Modelo-base configurado: **Qwen3.5-2B Q4_K_M (GGUF)**.
 - Configuração conservadora inicial para um aparelho com 8 GB de RAM: contexto de 2.048 tokens e quatro threads. Ajuste depois de medir temperatura, memória e velocidade no aparelho.

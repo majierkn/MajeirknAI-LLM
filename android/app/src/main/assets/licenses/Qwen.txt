@@ -1,0 +1,4 @@
+Qwen3.5-2B (Qwen Team) – Apache License 2.0
+https://huggingface.co/Qwen/Qwen3.5-2B
+Conversão GGUF Q4_K_M por SoAIHQ, distribuída sem alteração dos pesos.
+https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF/tree/377fa65bb36aa83414de1ab3b40f6f15b0324cdc

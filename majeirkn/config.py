@@ -197,6 +197,7 @@ def memory_warning(config: dict[str, Any], model_path: Path) -> str | None:
 def sampling_params(config: dict[str, Any]) -> dict[str, Any]:
     """Parametros de amostragem enviados em cada request ao llama-server."""
     return {
+        "chat_template_kwargs": {"enable_thinking": bool(config["enable_thinking"])},
         "temperature": float(config["temperature"]),
         "top_p": float(config["top_p"]),
         "top_k": int(config["top_k"]),

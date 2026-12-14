@@ -1,6 +1,7 @@
 """Cliente HTTP para a API de chat do llama-server (com streaming SSE)."""
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -86,6 +87,8 @@ class ChatClient:
 
         usage: dict[str, Any] = {}
         timings: dict[str, Any] = {}
+        finished = False
+        received = False
         try:
             for raw_line in response:
                 line = raw_line.decode("utf-8", errors="replace").strip()
@@ -93,23 +96,37 @@ class ChatClient:
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    finished = True
                     break
                 try:
                     chunk = json.loads(data)
-                except json.JSONDecodeError:
-                    continue
+                except json.JSONDecodeError as exc:
+                    raise ServerError("Resposta inválida do servidor.") from exc
+                if not isinstance(chunk, dict):
+                    raise ServerError("Evento inválido do servidor.")
+                if chunk.get("error"):
+                    raise ServerError(f"Erro na geração: {chunk['error']}")
 
                 if chunk.get("usage"):
                     usage = chunk["usage"]
                 if chunk.get("timings"):
                     timings = chunk["timings"]
-                delta = (chunk.get("choices") or [{}])[0].get("delta", {})
+                choice = (chunk.get("choices") or [{}])[0]
+                finished = finished or bool(choice.get("finish_reason"))
+                delta = choice.get("delta") or {}
                 if delta.get("reasoning_content"):
                     yield {"type": "reasoning", "text": delta["reasoning_content"]}
                 if delta.get("content"):
+                    received = True
                     yield {"type": "delta", "text": delta["content"]}
+        except (OSError, http.client.HTTPException) as exc:
+            raise ServerError(f"Conexão interrompida: {exc}") from exc
         finally:
             response.close()
+        if not finished:
+            raise ServerError("Conexão encerrada antes do fim da resposta.")
+        if not received:
+            raise ServerError("O modelo não retornou texto.")
 
         yield {
             "type": "done",

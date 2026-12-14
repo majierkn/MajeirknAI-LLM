@@ -16,10 +16,7 @@ import java.io.File
 /**
  * Servico em primeiro plano que executa o llama-server no proprio aparelho.
  *
- * Nao ha JNI: os binarios do llama.cpp sao empacotados em assets/arm64-v8a,
- * copiados para os arquivos do app no primeiro uso e executados como processo
- * filho. A interface web fica em http://127.0.0.1:8081 e a Activity carrega
- * esse endereco. O caminho e o mesmo usado pelo launcher em Python/Termux.
+ * O executável e as bibliotecas são instalados em nativeLibraryDir pelo Android.
  */
 class LlamaService : Service() {
 
@@ -29,18 +26,6 @@ class LlamaService : Service() {
         const val ACTION_STOP = "br.com.majeirkn.action.STOP"
         const val EXTRA_MODEL_PATH = "model_path"
         private const val NOTIFICATION_ID = 1001
-        private const val ABI = "arm64-v8a"
-
-        /** alias do SONAME -> arquivo real, criado no diretorio privado do app. */
-        private val LIBRARY_ALIASES = mapOf(
-            "libggml-base.so.0" to "libggml-base.so.0.28.0",
-            "libggml-cpu.so.0" to "libggml-cpu.so.0.28.0",
-            "libggml.so.0" to "libggml.so.0.28.0",
-            "libllama-common.so.0" to "libllama-common.so.0.8.0",
-            "libllama.so.0" to "libllama.so.0.8.0",
-            "libmtmd.so.0" to "libmtmd.so.0.8.0",
-        )
-
         fun start(context: Context, modelPath: String) {
             context.startForegroundService(
                 Intent(context, LlamaService::class.java)
@@ -93,7 +78,7 @@ class LlamaService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MajeirknAI::server")
             .apply { acquire(4 * 60 * 60 * 1000L) }
 
-        val nativeDir = prepareNativeBinaries()
+        val nativeDir = File(applicationInfo.nativeLibraryDir)
         val webDir = prepareWebAssets()
         val command = buildCommand(nativeDir, webDir, modelPath)
 
@@ -101,7 +86,7 @@ class LlamaService : Service() {
             process = ProcessBuilder(command)
                 .directory(nativeDir)
                 .redirectErrorStream(true)
-                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir.absolutePath + ":" + applicationInfo.nativeLibraryDir }
+                .apply { environment()["LD_LIBRARY_PATH"] = nativeDir.absolutePath }
                 .start()
             ServerLog.write(this, "iniciado: ${command.joinToString(" ")}")
             // Le a saida do llama-server: mostra o motivo real de qualquer falha
@@ -120,48 +105,6 @@ class LlamaService : Service() {
         } catch (error: Exception) {
             ServerLog.write(this, "falha ao iniciar: ${error.message}")
             stopServer()
-        }
-    }
-
-    /**
-     * Copia os arquivos de assets/$ABI (executavel e bibliotecas) para os
-     * arquivos do app, cria os aliases de versao e os torna executaveis.
-     *
-     * Os aliases (libX.so.0 -> libX.so.0.28.0) existem porque o carregador do
-     * Android pede o SONAME versionado; sem eles o binario nao acharia as libs.
-     * O APK carrega so os arquivos reais para nao duplicar o tamanho, e os
-     * links sao criados aqui, onde o sistema de arquivos privado os aceita.
-     */
-    private fun prepareNativeBinaries(): File {
-        val target = File(filesDir, "bin").apply { mkdirs() }
-        val names = assets.list(ABI) ?: return target
-        for (name in names) {
-            val destination = File(target, name)
-            try {
-                assets.open("$ABI/$name").use { input ->
-                    destination.outputStream().use { output -> input.copyTo(output) }
-                }
-                destination.setExecutable(true)
-            } catch (error: Exception) {
-                ServerLog.write(this, "falha ao copiar $name: ${error.message}")
-            }
-        }
-        createLibraryAliases(target)
-        return target
-    }
-
-    private fun createLibraryAliases(target: File) {
-        LIBRARY_ALIASES.forEach { (alias, realFile) ->
-            val link = File(target, alias)
-            if (link.exists()) return@forEach
-            // Builds antigos podem usar SONAMEs versionados. Se o destino
-            // nao existir no runtime atual, ignore o alias legado.
-            if (!File(target, realFile).isFile) return@forEach
-            try {
-                android.system.Os.symlink(realFile, link.absolutePath)
-            } catch (error: Exception) {
-                ServerLog.write(this, "falha ao criar alias $alias: ${error.message}")
-            }
         }
     }
 
@@ -191,7 +134,7 @@ class LlamaService : Service() {
     private fun buildCommand(nativeDir: File, webDir: File, modelPath: String): List<String> {
         val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceAtLeast(2)
         return listOf(
-            File(applicationInfo.nativeLibraryDir, "libllama-server.so").absolutePath,
+            File(nativeDir, "libllama-server.so").absolutePath,
             "--model", modelPath,
             "--ctx-size", "2048",
             "--threads", threads.toString(),
@@ -199,6 +142,7 @@ class LlamaService : Service() {
             "--port", PORT.toString(),
             "--parallel", "1",
             "--no-warmup",
+            "--reasoning-budget", "0",
             "--path", webDir.absolutePath,
         )
     }
