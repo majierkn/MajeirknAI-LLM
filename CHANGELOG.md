@@ -7,3 +7,7 @@ Base com 46 testes verdes. O chat e a geração de APK existiam. O instalador co
 ## 2. Contexto
 
 Mesmos cinco exemplos de orçamento no Python e JS. A API b13267 aplica o template e tokeniza antes de enviar pares completos. A reserva é a saída mais 96. Sem rotas, a contagem por bytes é marcada como estimativa. Não há resumo automático. Modos mudam as instruções, preservando os parâmetros atuais para comparação. A suíte sintética compara o prompt base e os modos em 60 casos e deixa respostas abertas para revisão. No teste real, --new respondeu 42 para 6 × 7 e --resume latest abriu a mesma sessão.
+
+## 3. Conversas
+
+IndexedDB com cópia e reversão, JSON v1 e Markdown, rascunhos, arquivo e versões. A origem continua 127.0.0.1:8081. O Gradle sincroniza a UI automaticamente. No Chromium passaram a migração repetida, restauração, histórico offline, legado inválido e recuperação de falhas. A política CSP bloqueou avaliação de strings do teste, corrigido com asserções do Playwright. APK depuração compilado. A autenticação nativa por chave exigiria transmitir o segredo ao navegador e adaptar a carga inicial dos assets. Não está habilitada. A identidade de processo reduz colisões, mas não autentica outros clientes locais.

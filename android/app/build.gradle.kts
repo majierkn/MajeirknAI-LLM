@@ -53,7 +53,13 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
 }
 
+val syncWeb by tasks.registering(Sync::class) {
+    from(rootProject.file("../majeirkn/ui"))
+    into(layout.buildDirectory.dir("generated/majeirkn/webui"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/majeirkn"))
 tasks.named("preBuild") {
+    dependsOn(syncWeb)
     doFirst {
         check(rootProject.file("build/runtime/arm64-v8a/libllama-server.so").isFile) {
             "Execute bash prepare-runtime.sh antes de compilar."

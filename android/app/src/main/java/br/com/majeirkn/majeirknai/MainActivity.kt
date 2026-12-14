@@ -127,21 +127,68 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var openFile: android.webkit.ValueCallback<Array<Uri>>? = null
+    private var exportText: String? = null
+    private val selectDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        openFile?.onReceiveValue(uri?.let { arrayOf(it) })
+        openFile = null
+    }
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val text = exportText
+        exportText = null
+        if (uri != null && text != null) copyExecutor.execute {
+            runCatching {
+                requireNotNull(contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(text) }
+            }.onFailure { runOnUiThread {
+                android.widget.Toast.makeText(this,"Não foi possível exportar.",android.widget.Toast.LENGTH_LONG).show()
+            } }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
         webView.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
             javaScriptEnabled = true
             domStorageEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
             textZoom = 100
         }
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (request.method != "GET") return null
-                return when (request.url.host) {
-                    "127.0.0.1", "localhost" -> null
-                    else -> WebResourceResponse(null, null, null)
+        val origin = LlamaService.baseUrl().removeSuffix("/")
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            androidx.webkit.WebViewCompat.addWebMessageListener(webView, "AndroidFiles", setOf(origin)) {
+                _, message, _, mainFrame, _ ->
+                if (mainFrame && exportText == null) runCatching {
+                    val body = org.json.JSONObject(message.data ?: "")
+                    val text = body.getString("text")
+                    require(text.length <= 8388608)
+                    exportText = text
+                    saveDocument.launch(if (body.getString("name").endsWith(".md")) "conversa.md" else "conversas.json")
                 }
+            }
+        }
+        webView.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, callback: android.webkit.ValueCallback<Array<Uri>>,
+                params: FileChooserParams): Boolean {
+                if (view.url?.startsWith("$origin/") != true) return false
+                openFile?.onReceiveValue(null)
+                openFile = callback
+                selectDocument.launch(arrayOf("*/*"))
+                return true
+            }
+        }
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                request.url.toString() != "$origin/" || request.isRedirect
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                val allowed = LlamaService.live && url.scheme == "http" &&
+                    url.encodedAuthority == "127.0.0.1:${LlamaService.PORT}" && !request.isRedirect &&
+                    (request.method == "GET" || (request.method == "POST" &&
+                        url.path in setOf("/apply-template","/tokenize","/v1/chat/completions")))
+                if (allowed) return null
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), null)
             }
         }
     }

@@ -31,7 +31,6 @@ jobs:
       - name: Preparar runtime ARM64 e interface
         run: |
           bash android/prepare-runtime.sh
-          cp -a majeirkn/ui/. android/app/src/main/assets/webui/
 
       - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4

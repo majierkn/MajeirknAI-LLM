@@ -1,10 +1,10 @@
 /* Service worker da Majeirkn AI.
    A interface funciona offline (cache do shell); a API nunca e cacheada. */
-var CACHE = "majeirkn-ui-v2";
+var CACHE = "majeirkn-ui-v3";
 var SHELL = [
   "./",
   "./index.html",
-  "./app.js",
+  "./app.js", "./defaults.js", "./context.js", "./storage.js",
   "./style.css",
   "./manifest.json",
   "./system.txt",
@@ -15,14 +15,8 @@ var SHELL = [
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
-      // addAll falha tudo se um arquivo nao existir: adiciona um a um.
-      return Promise.all(
-        SHELL.map(function (url) {
-          return cache.add(new Request(url, { cache: "reload" }))
-            .catch(function () { return undefined; });
-        })
-      );
-    }).then(function () { return self.skipWaiting(); })
+      return cache.addAll(SHELL.map(path => new Request(path,{cache:"reload"})));
+    })
   );
 });
 
@@ -60,16 +54,5 @@ self.addEventListener("fetch", function (event) {
     return new URL(asset, self.location.href).href === url.href;
   })) { return; }
 
-  event.respondWith(caches.open(CACHE).then(async function (cache) {
-    try {
-      var response = await fetch(request, { cache: "no-cache" });
-      if (response.ok) {
-        await cache.put(request, response.clone()).catch(function () {});
-        return response;
-      }
-      return (await cache.match(request)) || response;
-    } catch (err) {
-      return (await cache.match(request)) || Response.error();
-    }
-  }));
+  event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(request)) || fetch(request)));
 });

@@ -1,0 +1,38 @@
+from playwright.sync_api import sync_playwright
+import os
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+ p=b.new_page(viewport={'width':360,'height':720},service_workers='block')
+ p.set_default_timeout(8000)
+ errors=[]
+ p.on('pageerror',lambda e: errors.append(str(e)))
+ calls=[]
+ def chat(r):
+  calls.append(r.request.post_data_json['messages'])
+  if len(calls)==1: return r.fulfill(status=503,body="ocupado")
+  if len(calls)==3: return r.fulfill(status=400,body="exceed_context_size")
+  r.fulfill(content_type='text/event-stream',body='data: {"choices":[{"delta":{"content":"Saúde"}}]}\n\ndata: {"choices":[],"usage":{"total_tokens":15}}\n\ndata: [DONE]')
+ p.route('**/v1/chat/completions',chat)
+ p.route('**/health',lambda r:r.fulfill(json={'status':'ok'}))
+ p.route('**/props',lambda r:r.fulfill(json={}))
+ p.goto('http://127.0.0.1:8791/')
+ assert not p.is_visible('#drawer')
+ p.fill('#input','primeira')
+ p.click('#btn-send')
+ p.click('text=Tentar novamente')
+ p.wait_for_selector('text=Saúde')
+ assert calls[0]==calls[1]
+ p.fill('#input','segunda')
+ p.press('#input','Enter')
+ p.wait_for_selector('.ai:nth-child(4):not(.pending)')
+ assert len(calls[-1])==2 and calls[-1][-1]['content']=='segunda'
+ p.click('#btn-new')
+ p.reload()
+ assert p.is_visible('#empty')
+ p.click('#btn-menu')
+ p.fill('#search','saúde')
+ p.click('#conv-list li')
+ assert p.locator('.ai').count()==2 and not p.is_visible('#drawer')
+ assert not errors,errors
+ print('OK',len(calls))
+ b.close()

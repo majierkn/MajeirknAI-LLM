@@ -72,6 +72,8 @@ class SessionStore:
     # ------------------------------------------------------------- caminhos
 
     def _path(self, session_id: str) -> Path:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", session_id):
+            raise KeyError("Identificador inválido")
         return self.directory / f"{session_id}.json"
 
     def _new_id(self, title: str) -> str:
@@ -132,6 +134,10 @@ class SessionStore:
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
 
+        if fmt == "json":
+            data = {"version":1, "conversations":[{"title":session.title, "messages":session.messages}]}
+            destination.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
+            return destination
         labels = {
             "system": "Sistema", "user": "Voce", "assistant": "Majeirkn AI",
         }
@@ -152,3 +158,25 @@ class SessionStore:
 
         destination.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
         return destination
+
+
+def read_exchange(path: Path):
+    if path.stat().st_size > 8388608:
+        raise ValueError("Limite de 8 MB.")
+    data = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("Versão inválida.")
+    items = data.get("conversations")
+    if not isinstance(items, list) or not 0 < len(items) <= 500:
+        raise ValueError("Lista inválida.")
+    validated = []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("title"), str) or not isinstance(item.get("messages"), list):
+            raise ValueError("Conversa inválida.")
+        rows = []
+        for m in item["messages"]:
+            if not isinstance(m, dict) or m.get("role") not in ("user","assistant") or not isinstance(m.get("content"), str):
+                raise ValueError("Mensagem inválida ou privilegiada.")
+            rows.append({k:m[k] for k in ("role","content","status") if k in m and isinstance(m[k],str)})
+        validated.append((item["title"][:200], rows))
+    return validated

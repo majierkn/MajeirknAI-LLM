@@ -2,9 +2,9 @@
 (function () {
   "use strict";
 
-  var STORE_CONVS = "majeirkn.convs.v1";
-  var STORE_SETTINGS = "majeirkn.settings.v1";
-  var STORE_CURRENT = "majeirkn.current.v1";
+  const byId = id => document.getElementById(id);
+  const initial = {temperature: defaults.temperature, top_p: defaults.top_p, max_tokens: defaults.max_tokens, theme:"auto", font:"100%"};
+  let archived = false, deleted = null, follow = true;
   const mode = document.getElementById("mode");
   Object.keys(defaults.modes).forEach(name => mode.add(new Option(name, name)));
   mode.onchange = () => toast(defaults.modes[mode.value] || "Instruções gerais");
@@ -51,7 +51,9 @@
     var out = "";
     for (var i = 0; i < blocks.length; i++) {
       if (i % 2 === 1) {
-        var code = blocks[i].replace(/^[a-z]*\n/i, "");
+        const lang = blocks[i].match(/^([a-z0-9+#.-]+)\n/i);
+        if (lang) out += "<small>"+escapeHtml(lang[1])+"</small>";
+        var code = blocks[i].replace(/^[a-z0-9+#.-]*\n/i, "");
         out += "<pre><code>" + escapeHtml(code.replace(/\n$/, "")) + "</code></pre>";
         continue;
       }
@@ -62,7 +64,14 @@
         var item = /^[-*+]\s+(.*)$/.exec(line);
         var ordered = /^\d+[.)]\s+(.*)$/.exec(line);
         var heading = /^(#{1,4})\s+(.*)$/.exec(line);
-        if (heading) {
+        if (line.startsWith("|") && /^\s*\|[\s:|-]+\|\s*$/.test(lines[j+1]||"")) {
+          if (list) { out+="</"+list+">"; list=null; }
+          const row = (value,tag) => "<tr>"+value.trim().slice(1,-1).split("|").map(cell=>"<"+tag+">"+inline(cell.trim())+"</"+tag+">").join("")+"</tr>";
+          out+="<table>"+row(line,"th");
+          j++;
+          while (lines[j+1]?.trim().startsWith("|")) out+=row(lines[++j],"td");
+          out+="</table>";
+        } else if (heading) {
           if (list) { out += list === "ul" ? "</ul>" : "</ol>"; list = null; }
           var level = Math.min(3, heading[1].length);
           out += "<h" + level + ">" + inline(heading[2]) + "</h" + level + ">";
@@ -94,29 +103,16 @@
 
   /* ----------------------------------------------------------- conversas */
 
-  function loadConvs() {
-    try { return JSON.parse(localStorage.getItem(STORE_CONVS)) || []; }
-    catch (err) { return []; }
-  }
-
-  function saveConvs() {
-    try {
-      localStorage.setItem(STORE_CONVS, JSON.stringify(state.convs));
-      localStorage.setItem(STORE_CURRENT, state.currentId);
-    }
-    catch (err) { toast("Não foi possível salvar o histórico neste navegador."); }
-  }
-
-  function loadSettings() {
-    try {
-      var saved = JSON.parse(localStorage.getItem(STORE_SETTINGS));
-      if (saved) { state.settings = saved; }
-    } catch (err) { /* ignora */ }
-  }
-
-  function saveSettings() {
-    try { localStorage.setItem(STORE_SETTINGS, JSON.stringify(state.settings)); }
-    catch (err) { /* ignora */ }
+  const saveConvs = () => storage.save(state);
+  const saveSettings = saveConvs;
+  function activate(conv) {
+    state.currentId = conv.id;
+    el.input.value = conv.draft || "";
+    autoGrow();
+    follow = true;
+    saveConvs();
+    renderAll();
+    el.drawer.hidden = true;
   }
 
   function currentConv() {
@@ -126,18 +122,17 @@
     return null;
   }
 
-  function newConv() {
-    var conv = { id: uid(), title: "Nova conversa", messages: [], updated: Date.now() };
+  function newConv(temporary=false) {
+    var conv = { temporary, id: uid(), title: "Nova conversa", messages: [], updated: Date.now() };
     state.convs.unshift(conv);
-    state.currentId = conv.id;
-    saveConvs();
-    renderAll();
+    activate(conv);
     return conv;
   }
 
   /* --------------------------------------------------------------- render */
 
   function renderAll() {
+    byId("manage").textContent = currentConv()?.temporary ? "Temporária" : "•••";
     renderMessages();
     renderConvList();
     el.empty.hidden = currentConv() && currentConv().messages.length > 0;
@@ -146,14 +141,15 @@
   function renderConvList() {
     el["conv-list"].innerHTML = "";
     var query = document.getElementById("search").value.trim().toLowerCase();
-    state.convs.forEach(function (conv) {
+    state.convs.slice().sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).forEach(function (conv) {
+      if (!!conv.archived !== archived || conv.temporary) return;
       if (query && !conv.title.toLowerCase().includes(query) &&
           !conv.messages.some(function (msg) { return msg.content.toLowerCase().includes(query); })) { return; }
       var li = document.createElement("li");
       if (conv.id === state.currentId) { li.className = "active"; }
       var title = document.createElement("div");
       title.className = "t";
-      title.textContent = conv.title;
+      title.textContent = (conv.pinned ? "★ " : "") + conv.title;
       var meta = document.createElement("div");
       meta.className = "m";
       var count = conv.messages.filter(function (m) { return m.role === "user"; }).length;
@@ -167,10 +163,8 @@
       };
       li.onclick = function () {
         if (state.busy) { toast("Pare a resposta antes de trocar de conversa."); return; }
-        state.currentId = conv.id;
-        try { localStorage.setItem(STORE_CURRENT, conv.id); } catch (err) { /* ignora */ }
-        renderAll();
-        el.drawer.hidden = true;
+        state.convs = state.convs.filter(c=>!c.temporary);
+        activate(conv);
       };
       el["conv-list"].appendChild(li);
     });
@@ -185,18 +179,33 @@
     var body = document.createElement("div");
     body.className = "bubble";
     body.innerHTML = renderMarkdown(text);
+    body.querySelectorAll("pre").forEach(pre=>{
+      const button=document.createElement("button");
+      button.textContent="Copiar código";
+      button.onclick=async()=>{try {await navigator.clipboard.writeText(pre.textContent);toast("Código copiado.");} catch {toast("Selecione o código para copiar.");}};
+      pre.after(button);
+    });
     wrap.appendChild(label);
     wrap.appendChild(body);
     return { wrap: wrap, body: body };
   }
 
   function renderMessages() {
+    const oldScroll = el.chat.scrollTop;
     el.chat.innerHTML = "";
     var conv = currentConv();
     if (!conv) { return; }
-    conv.messages.forEach(function (msg) {
+    conv.messages.forEach(function (msg,index) {
       if (msg.role === "system") { return; }
       var node = bubble(msg.role, msg.content, false);
+      if (msg.role === "assistant" && ["failed","stopped"].includes(msg.status) && index===conv.messages.length-1) {
+        action(node.wrap,"Tentar novamente",()=>{
+          if (state.busy) return;
+          const partial=conv.messages.pop();
+          (conv.messages[index-1].versions ||= []).push(partial.content);
+          send(true);
+        });
+      }
       if (msg.role === "assistant") {
         var copy = document.createElement("button");
         copy.className = "action";
@@ -214,14 +223,41 @@
         retry.onclick = function () { send(true); };
         node.wrap.appendChild(retry);
       }
+      const label = node.wrap.querySelector(".role");
+      const status = {length:"Limite atingido", stopped:"Parado", failed:"Falha de conexão", pending:"Interrompida", done:"Concluído"};
+      if (msg.status) label.textContent += " · "+(status[msg.status] || "");
+      if (msg.speed) label.textContent += " · "+Number(msg.speed).toFixed(1)+" tok/s";
+      if (!state.busy && msg.role === "user") action(node.wrap,"Editar",()=>{
+        const edit = prompt("Editar em nova conversa",msg.content);
+        if (!edit?.trim()) return;
+        const branch = newConv(conv.temporary);
+        branch.messages = conv.messages.slice(0,index);
+        branch.project = conv.project;
+        el.input.value = edit;
+        send();
+      });
+      if (!state.busy && msg.role==="assistant" && index===conv.messages.length-1 && conv.messages[index-1]?.role==="user") {
+        action(node.wrap,"Regenerar",()=>{
+          const question = conv.messages[index-1];
+          (question.versions ||= []).push(msg.content);
+          conv.messages.pop();
+          send(true);
+        });
+        if (msg.status==="length") action(node.wrap,"Continuar",()=>{
+          el.input.value = "Continue sem repetir este final: "+msg.content.slice(-350);
+          send();
+        });
+      }
+      if (msg.versions) action(node.wrap,"Versões anteriores",()=>alert(msg.versions.join("\n\n")));
       el.chat.appendChild(node.wrap);
     });
+    if (!follow) el.chat.scrollTop = oldScroll;
     scrollToEnd();
   }
 
   function scrollToEnd() {
     requestAnimationFrame(function () {
-      el.chat.scrollTop = el.chat.scrollHeight;
+      if (follow) el.chat.scrollTop = el.chat.scrollHeight;
     });
   }
 
@@ -242,12 +278,14 @@
   }
 
   function checkHealth() {
-    return fetch("/health")
+    return fetch("/health",{cache:"no-store"})
       .then(function (res) {
+        byId("offline").hidden = res.ok;
         el.status.dataset.state = res.ok ? "ok" : "down";
         el.status.textContent = res.ok ? "pronto" : "fora do ar";
       })
       .catch(function () {
+        byId("offline").hidden = false;
         el.status.dataset.state = "down";
         el.status.textContent = "servidor desligado";
       });
@@ -345,14 +383,20 @@
       var text = el.input.value.trim();
       if (!text) { return; }
       if (!conv.messages.length) { conv.title = text.split("\n")[0].slice(0, 50); }
-      conv.messages.push({ role: "user", content: text });
+      conv.messages.push({ role: "user", content: text, id:uid() });
+      conv.draft = "";
       el.input.value = "";
       autoGrow();
     }
+    const question = conv.messages[conv.messages.length-1];
+    question.id ||= uid();
+    question.attempt = uid();
+    question.status = "pending";
+    follow = true;
     conv.updated = Date.now();
     state.convs.splice(state.convs.indexOf(conv), 1);
     state.convs.unshift(conv);
-    saveConvs();
+    const persisted = saveConvs();
     setBusy(true);
     renderAll();
 
@@ -367,7 +411,7 @@
 
     const started = performance.now();
     let frame, buffered = "";
-    prepareContext(system, conv.messages, state.settings.max_tokens, controller.signal)
+    persisted.then(()=>prepareContext(system, conv.messages, state.settings.max_tokens, controller.signal))
     .then(messages => streamChat(messages, controller.signal, function (piece) {
       answer += piece;
       buffered += piece;
@@ -379,11 +423,13 @@
       });
     })).then(function (info) {
       if (!answer.trim()) { throw new Error("O modelo não retornou texto. Tente novamente."); }
-      conv.messages.push({ role: "assistant", content: answer, status: info.finish === "length" ? "length" : "done",
+      delete question.status;
+      conv.messages.push({ role: "assistant", id:uid(), attempt:question.attempt, content: answer, status: info.finish === "length" ? "length" : "done",
         speed:info.timings?.predicted_per_second, elapsed:performance.now()-started });
       if (info.finish === "length") { toast("Limite de resposta atingido. Peça para continuar."); }
     }).catch(function (err) {
       const status = err.name === "AbortError" ? "stopped" : "failed";
+      question.status = status;
       if (answer.trim()) conv.messages.push({role:"assistant",content:answer,status});
       else conv.messages[conv.messages.length-1].status = status;
       if (err.name === "AbortError") {
@@ -435,16 +481,90 @@
 
   /* ------------------------------------------------------------------- init */
 
-  function init() {
-    state.convs = loadConvs();
-    loadSettings();
-    try { state.currentId = localStorage.getItem(STORE_CURRENT); } catch (err) { /* ignora */ }
+  function action(parent, name, fn) {
+    const button = document.createElement("button");
+    button.className = "action";
+    button.textContent = name;
+    button.onclick = () => { byId("options").close(); fn(); };
+    parent.append(button);
+  }
 
+  function manage() {
+    if (state.busy) return toast("Pare a geração antes de alterar a conversa.");
+    const c = currentConv(), box = byId("actions");
+    box.replaceChildren();
+    byId("options").querySelector("h2").textContent = c.title;
+    function change(fn) { fn(); saveConvs(); renderAll(); }
+    action(box,"Renomear",()=>change(()=>c.title = prompt("Título",c.title)?.trim() || c.title));
+    action(box,"Projeto",()=>change(()=>c.project = prompt("Projeto",c.project||"")?.trim() ?? c.project));
+    action(box,c.pinned?"Desafixar":"Fixar",()=>change(()=>c.pinned=!c.pinned));
+    action(box,c.archived?"Desarquivar":"Arquivar",()=>change(()=>c.archived=!c.archived));
+    action(box,"JSON",()=>downloadText("conversa.json",JSON.stringify(exchange([c]))));
+    action(box,"Markdown",()=>downloadText("conversa.md","# "+c.title+"\n"+c.messages.map(m=>"\n## "+(m.role==="user"?"Você":"Majeirkn AI")+"\n"+m.content+"\n").join("")));
+    action(box,"Excluir",()=>{
+      if (!confirm("Excluir esta conversa? Exporte antes para manter uma cópia.")) return;
+      state.convs = state.convs.filter(x=>x!==c);
+      if (!c.temporary) { deleted = c; byId("undo").hidden = false; }
+      newConv();
+      el.drawer.hidden = false;
+    });
+    byId("options").showModal();
+  }
+
+  function appearance() {
+    document.documentElement.dataset.theme = state.settings.theme;
+    document.documentElement.style.fontSize = state.settings.font;
+  }
+
+  async function init() {
+    const saved = await storage.load();
+    state.convs = saved.convs;
+    state.projects = saved.projects || {};
+    state.currentId = saved.currentId;
+    state.settings = {...initial,...saved.settings};
+    for (const key of ["theme","font"]) {
+      byId(key).value = state.settings[key];
+      byId(key).onchange = () => { state.settings[key]=byId(key).value; appearance(); saveConvs(); };
+    }
+    appearance();
+    byId("reset").onclick = () => {state.settings={...initial}; bindSettings(); appearance(); saveConvs();};
+    byId("archives").onclick = () => {archived=!archived; byId("archives").textContent=archived?"Recentes":"Arquivo"; renderConvList();};
+    byId("undo").onclick = () => {state.convs.unshift(deleted); activate(deleted); deleted=null; byId("undo").hidden=true;};
+    byId("temp").onclick = () => {if (!state.busy) {state.convs=state.convs.filter(c=>!c.temporary);newConv(true);}};
+    byId("backup").onclick = () => downloadText("conversas.json",JSON.stringify(exchange(state.convs.filter(c=>!c.temporary))));
+    byId("restore").onclick = storage.revert;
+    byId("erase").onclick = async () => {
+      if (state.busy || !confirm("Exporte antes. Apagar todas as conversas, rascunhos e backup inicial?")) return;
+      deleted=null; byId("undo").hidden=true;
+      state.convs=[]; newConv(); await storage.clearLegacy();
+    };
+    byId("import").onchange = async event => {
+      const file = event.target.files[0];
+      if (!file || state.busy) return;
+      try {
+        if (file.size>8388608) throw Error();
+        const imported = parseExchange(await file.text());
+        if (imported.length && confirm("Adicionar "+imported.length+" conversa(s)? "+imported[0].title)) {
+          state.convs.unshift(...imported); activate(imported[0]); openPanel(null);
+        }
+      } catch { toast("JSON inválido ou maior que 8 MB."); }
+      event.target.value="";
+    };
+    byId("manage").onclick = manage;
+    byId("close-options").onclick = () => byId("options").close();
+    el.chat.onscroll = () => {
+      follow = el.chat.scrollHeight - el.chat.clientHeight - el.chat.scrollTop < 60;
+      byId("bottom").hidden = follow;
+    };
+    byId("bottom").onclick = () => {follow=true;scrollToEnd();};
+    el.input.addEventListener("input",()=>{currentConv().draft = el.input.value;saveConvs();});
     if (!currentConv()) {
       var last = state.convs[0];
       state.currentId = last ? last.id : newConv().id;
     }
 
+    el.input.value = currentConv().draft || "";
+    autoGrow();
     bindSettings();
     renderAll();
     loadSystemPrompt().then(checkHealth).then(loadModelInfo);
@@ -459,7 +579,7 @@
     });
     el["btn-send"].onclick = function () { send(); };
     el["btn-stop"].onclick = stop;
-    el["btn-new"].onclick = function () { newConv(); el.input.focus(); };
+    el["btn-new"].onclick = function () { state.convs=state.convs.filter(c=>!c.temporary); newConv(); el.input.focus(); };
     el["btn-menu"].onclick = function () { openPanel("drawer"); };
     el["btn-close-drawer"].onclick = function () { el.drawer.hidden = true; };
     el["btn-settings"].onclick = function () { openPanel("settings"); };

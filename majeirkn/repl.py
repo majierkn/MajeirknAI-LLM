@@ -189,6 +189,18 @@ class Repl:
             return False
         if name == "/help":
             print(HELP_TEXT)
+        elif name == "/import":
+            from .history import read_exchange
+            try:
+                items = read_exchange(Path(rest).expanduser())
+                if input(f"Adicionar {len(items)} conversa(s), primeira {items[0][0]!r}? [s/N] ").lower()=="s":
+                    for title, rows in items:
+                        imported = self.store.create(title)
+                        imported.messages = rows
+                        self.store.save(imported)
+                    print("Use /sessions para localizar as cópias.")
+            except (ValueError, OSError) as exc:
+                print(exc)
         elif name == "/modo":
             self.mode = next((m for m in MODES if m.casefold() == rest.casefold()), self.mode)
             print(self.mode, MODES[self.mode], " | ".join(MODES))
@@ -270,7 +282,7 @@ class Repl:
     def _export(self, rest: str) -> None:
         if rest:
             destination = Path(rest).expanduser()
-            fmt = "txt" if destination.suffix.lower() == ".txt" else "md"
+            fmt = {".txt":"txt",".json":"json"}.get(destination.suffix.lower(),"md")
         else:
             # Sem argumento, grava na pasta de dados com nome seguro: o titulo
             # pode conter "?" ou espacos, que o armazenamento compartilhado rejeita.
@@ -279,6 +291,8 @@ class Repl:
             )
             fmt = "md"
         try:
+            if destination.exists() and input("Substituir arquivo? [s/N] ").lower() != "s":
+                return
             path = self.store.export(self.session, destination, fmt=fmt)
         except OSError as exc:
             print(f"Falha ao exportar: {exc}")
