@@ -53,7 +53,7 @@ class Session:
         }
         fields = {key: value for key, value in data.items() if key in known}
         messages = [
-            {"role": str(item.get("role", "user")), "content": str(item.get("content", ""))}
+            {"role": str(item.get("role", "user")), "content": str(item.get("content", "")), **({"status":item["status"]} if "status" in item else {})}
             for item in fields.get("messages", [])
             if isinstance(item, dict)
         ]

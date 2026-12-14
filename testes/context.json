@@ -1,0 +1,7 @@
+[
+  [1440,[["user","a"],["assistant","b"],["user","c"]],["s","a","b","c"]],
+  [3,[["user","a"],["assistant","b"],["user","c"]],["s","c"]],
+  [20,[["user","erro"],["assistant","x","failed"],["user","c"]],["s","c"]],
+  [4,[["user","a"],["assistant","b"],["user","x"],["assistant","y"],["user","c"]],["s","x","y","c"]],
+  [2,[["user","grande"]],null]
+]

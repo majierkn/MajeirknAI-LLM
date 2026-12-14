@@ -5,15 +5,10 @@
   var STORE_CONVS = "majeirkn.convs.v1";
   var STORE_SETTINGS = "majeirkn.settings.v1";
   var STORE_CURRENT = "majeirkn.current.v1";
-  // Limita o historico enviado: prompt grande = resposta lenta no celular.
-  var MAX_HISTORY = 19; // nove pares completos e a pergunta atual
-
-  var SYSTEM_FALLBACK =
-    "Voce e Majeirkn AI, um assistente de inteligencia artificial local. " +
-    "Responda sempre em portugues do Brasil, com clareza e precisao. " +
-    "Quando nao souber algo, diga que nao sabe e nao invente informacoes.";
-
-  var systemPrompt = SYSTEM_FALLBACK;
+  const mode = document.getElementById("mode");
+  Object.keys(defaults.modes).forEach(name => mode.add(new Option(name, name)));
+  mode.onchange = () => toast(defaults.modes[mode.value] || "Instruções gerais");
+  var systemPrompt = defaults.system_prompt;
 
   var state = {
     convs: [],
@@ -272,7 +267,7 @@
       .catch(function () { /* sem info */ });
   }
 
-  function streamChat(messages, signal, onDelta) {
+  function streamChat(messages, signal, onDelta, retried = false) {
     var payload = {
       messages: messages,
       stream: true,
@@ -280,7 +275,7 @@
       temperature: state.settings.temperature,
       top_p: state.settings.top_p,
       max_tokens: state.settings.max_tokens,
-      repeat_penalty: 1.0,
+      repeat_penalty: defaults.repeat_penalty, top_k: defaults.top_k, min_p: defaults.min_p,
       chat_template_kwargs: { enable_thinking: false },
       cache_prompt: true
     };
@@ -294,12 +289,12 @@
       if (!res.ok || !res.body) {
         return res.text().then(function (body) {
           if ([400, 413].includes(res.status) && /exceed_context_size|context (size|length)|n_ctx/i.test(body)) {
-            if (messages.length <= 2) { throw new Error("Pergunta muito longa. Divida o texto em partes menores."); }
+            if (retried || messages.length <= 2) { throw new Error("Pergunta muito longa. Divida o texto em partes menores."); }
             // Reduz só o contexto enviado, sem apagar o histórico local.
             var start = Math.ceil(messages.length / 2);
             while (start < messages.length - 1 && messages[start].role !== "user") { start++; }
             toast("Contexto cheio. Usando as mensagens mais recentes.");
-            return streamChat([messages[0]].concat(messages.slice(start)), signal, onDelta);
+            return streamChat([messages[0]].concat(messages.slice(start)), signal, onDelta, true);
           }
           throw new Error("servidor respondeu " + res.status + ": " + body.slice(0, 160));
         });
@@ -365,31 +360,39 @@
     el.chat.appendChild(pendingNode.wrap);
     scrollToEnd();
 
-    var messages = [{ role: "system", content: systemPrompt }]
-      .concat(conv.messages.filter(function (msg, i, all) {
-        return msg.role === "assistant" || (msg.role === "user" &&
-          (i === all.length - 1 || all[i + 1].role === "assistant"));
-      }).slice(-MAX_HISTORY));
+    const system = {role:"system", content:(systemPrompt + " " + defaults.modes[mode.value]).trim()};
     var controller = new AbortController();
     state.abort = controller;
     var answer = "";
 
-    streamChat(messages, controller.signal, function (piece) {
+    const started = performance.now();
+    let frame, buffered = "";
+    prepareContext(system, conv.messages, state.settings.max_tokens, controller.signal)
+    .then(messages => streamChat(messages, controller.signal, function (piece) {
       answer += piece;
-      pendingNode.body.innerHTML = renderMarkdown(answer);
-      scrollToEnd();
-    }).then(function (info) {
+      buffered += piece;
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = null;
+        pendingNode.body.append(document.createTextNode(buffered));
+        buffered = "";
+        scrollToEnd();
+      });
+    })).then(function (info) {
       if (!answer.trim()) { throw new Error("O modelo não retornou texto. Tente novamente."); }
-      conv.messages.push({ role: "assistant", content: answer });
+      conv.messages.push({ role: "assistant", content: answer, status: info.finish === "length" ? "length" : "done",
+        speed:info.timings?.predicted_per_second, elapsed:performance.now()-started });
       if (info.finish === "length") { toast("Limite de resposta atingido. Peça para continuar."); }
     }).catch(function (err) {
+      const status = err.name === "AbortError" ? "stopped" : "failed";
+      if (answer.trim()) conv.messages.push({role:"assistant",content:answer,status});
+      else conv.messages[conv.messages.length-1].status = status;
       if (err.name === "AbortError") {
-        if (answer.trim()) { conv.messages.push({ role: "assistant", content: answer }); }
         toast("Geração interrompida.");
       } else {
         toast(err.message || "Falha ao conversar com o servidor.");
       }
     }).finally(function () {
+      cancelAnimationFrame(frame);
       setBusy(false);
       saveConvs();
       renderAll();

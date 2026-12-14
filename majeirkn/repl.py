@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config as config_mod
+from .context import MODES, prepare
 from .client import ChatClient
 from .history import Session, SessionStore
 from .server import LlamaServer, ServerError
@@ -53,6 +54,7 @@ class Repl:
         self.client = client
         self.store = store
         self.session = session
+        self.mode = "Geral"
         self.params: dict[str, Any] = {
             "temperature": float(config["temperature"]),
             "top_p": float(config["top_p"]),
@@ -61,6 +63,7 @@ class Repl:
             "repeat_penalty": float(config["repeat_penalty"]),
             "max_tokens": int(config["max_tokens"]),
             "cache_prompt": True,
+            "chat_template_kwargs": {"enable_thinking": bool(config["enable_thinking"] and config["max_tokens"] >= 512)},
         }
         self.interrupted = False
 
@@ -70,7 +73,18 @@ class Repl:
         return {"role": "system", "content": self.config["system_prompt"]}
 
     def _messages(self) -> list[dict[str, str]]:
-        return [self._system_message()] + self.session.messages
+        system = self._system_message()
+        if MODES[self.mode]:
+            system["content"] += " " + MODES[self.mode]
+        return prepare(self.client, self.config, self.params, system, self.session.messages)
+
+    def _slot_name(self):
+        import json, hashlib
+        props = self.client.props()
+        signature = [self.session.messages, self.mode, self.config, self.params,
+                     props.get("chat_template"), props.get("model_path"), props.get("build_info")]
+        key = hashlib.sha256(json.dumps(signature, sort_keys=True, default=str).encode()).hexdigest()[:24]
+        return f"{self.session.id}-{key}.slot"
 
     def _touch_title(self, text: str) -> None:
         """Usa a primeira pergunta do usuario como titulo, se ainda for o padrao."""
@@ -81,7 +95,7 @@ class Repl:
         """Grava o cache de contexto para retomar a sessao sem reprocessar tudo."""
         if not self.config.get("use_slot_cache", True):
             return
-        filename = f"{self.session.id}.slot"
+        filename = self._slot_name()
         if self.server.save_slot(filename):
             self.session.slot_file = filename
         else:
@@ -89,7 +103,9 @@ class Repl:
 
     def ask(self, text: str) -> str:
         """Envia a mensagem do usuario e imprime a resposta em streaming."""
+        self.session.slot_file = None
         self.session.messages.append({"role": "user", "content": text})
+        self.store.save(self.session)
         parts: list[str] = []
         usage: dict[str, Any] = {}
         timings: dict[str, Any] = {}
@@ -98,7 +114,17 @@ class Repl:
 
         print("Majeirkn AI> ", end="", flush=True)
         try:
-            for event in self.client.chat_stream(self._messages(), self.params):
+            messages = self._messages()
+            def stream():
+                try:
+                    yield from self.client.chat_stream(messages, self.params)
+                except ServerError as error:
+                    if parts or len(messages) <= 2 or not any(k in str(error).lower() for k in
+                            ("exceed_context_size", "exceeds the available context", "context length exceeded")):
+                        raise
+                    print("Contexto cheio. Reenviando só a pergunta atual.")
+                    yield from self.client.chat_stream([messages[0], messages[-1]], self.params)
+            for event in stream():
                 if event["type"] == "delta":
                     parts.append(event["text"])
                     print(event["text"], end="", flush=True)
@@ -113,7 +139,8 @@ class Repl:
             print("\n(geracao interrompida)", flush=True)
         except ServerError as exc:
             print(f"\nErro: {exc}", file=sys.stderr)
-            self.session.messages.pop()  # nao guarda a pergunta que falhou
+            if parts:
+                self.session.messages.append({"role":"assistant","content":"".join(parts),"status":"failed"})
             self.store.save(self.session)
             return ""
         finally:
@@ -123,8 +150,11 @@ class Repl:
         if answer.strip():
             self.session.messages.append({"role": "assistant", "content": answer})
 
+            if self.interrupted:
+                self.session.messages[-1]["status"] = "stopped"
         self._touch_title(text)
-        self._save_slot()
+        if not self.interrupted:
+            self._save_slot()
         self.store.save(self.session)
         self._print_stats(usage, timings, elapsed)
         return answer
@@ -159,6 +189,12 @@ class Repl:
             return False
         if name == "/help":
             print(HELP_TEXT)
+        elif name == "/modo":
+            self.mode = next((m for m in MODES if m.casefold() == rest.casefold()), self.mode)
+            print(self.mode, MODES[self.mode], " | ".join(MODES))
+        elif name == "/retry":
+            if self.session.messages and self.session.messages[-1]["role"] == "user":
+                self.ask(self.session.messages.pop()["content"])
         elif name == "/new":
             self.session = self.store.create(title=rest or "Nova conversa", model=self.session.model)
             self.store.save(self.session)
@@ -217,7 +253,7 @@ class Repl:
         print(f"Conversa retomada: {session.id} ({turns} perguntas)")
 
         # Se existir checkpoint do contexto, restaura para nao reprocessar tudo.
-        if session.slot_file and self.config.get("use_slot_cache", True):
+        if session.slot_file and session.slot_file == self._slot_name() and self.config.get("use_slot_cache", True):
             if not self.server.restore_slot(session.slot_file):
                 print("Checkpoint incompativel; o contexto sera reprocessado normalmente.")
 
@@ -267,6 +303,11 @@ class Repl:
             value = TUNABLES[key](raw)
         except ValueError:
             print(f"Valor invalido para {key}: {raw!r}")
+            return
+        try:
+            config_mod.validate({**self.config, key:value})
+        except config_mod.ConfigError as exc:
+            print(exc)
             return
         self.params[key] = value
         print(f"{key} = {value}")
