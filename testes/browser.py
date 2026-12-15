@@ -29,9 +29,23 @@ with sync_playwright() as pw:
  assert len(calls[-1])==2 and calls[-1][-1]['content']=='segunda'
  p.click('#btn-new')
  expect(p.locator('#conv-list li')).to_have_count(2)
+ # A leitura na mesma store aguarda as transações de escrita anteriores.
+ saved = p.evaluate("""async () => {
+   const read = req => new Promise((resolve,reject) => {
+     req.onsuccess = () => resolve(req.result);
+     req.onerror = () => reject(req.error);
+   });
+   const db = await read(indexedDB.open("majeirkn"));
+   try {
+     const data = await read(db.transaction("local").objectStore("local").get("v2"));
+     return data.convs.find(c => c.id === data.currentId).messages.length;
+   } finally { db.close(); }
+ }""")
+ assert saved == 0
  p.reload()
  expect(p.locator('#status')).to_have_attribute('data-state','ok')
- assert p.is_visible('#empty')
+ expect(p.locator('#conv-list li.active .m')).to_have_text('0 perguntas')
+ expect(p.locator('#empty')).to_be_visible()
  p.click('#btn-menu')
  p.fill('#search','saúde')
  p.click('#conv-list li')
