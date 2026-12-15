@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import time
+import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -59,6 +60,7 @@ class LlamaServer:
         self.started_at: float | None = None
         self.ready_at: float | None = None
         self._log_handle = None
+        self._reader = None
 
     # ---------------------------------------------------------------- comandos
 
@@ -144,40 +146,55 @@ class LlamaServer:
             raise ServerError("Servidor sem --path. Atualize o runtime para usar a interface.")
         self.identity = "majeirkn-" + uuid.uuid4().hex
         command.extend(["--alias", self.identity])
+        if "--cors-origins" in help_text:
+            command.extend(["--cors-origins", "localhost"])
+        else:
+            print("Aviso: runtime sem restrição de origem. Atualize para b13267.")
         if self.log_path is not None:
             if self.log_path.exists() and self.log_path.stat().st_size > 262144:
                 self.log_path.replace(self.log_path.with_suffix(".old"))
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             self._log_handle = self.log_path.open("a", encoding="utf-8", buffering=1)
 
-        # Se algo ja responde na porta, o processo filho morreria com
-        # "address in use" e o health daria falso positivo no servidor alheio.
-        if self.health():
-            raise ServerError(
-                f"Ja existe um servidor respondendo em {self.base_url}. "
-                "Use --attach para conversar com ele ou mude 'port' no config.json."
-            )
-
         self.started_at = time.monotonic()
         try:
             self.process = subprocess.Popen(
                 command,
-                stdout=self._log_handle or subprocess.DEVNULL,
+                stdout=subprocess.PIPE if self._log_handle else subprocess.DEVNULL,
                 stderr=subprocess.STDOUT if self._log_handle else subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL,
                 cwd=str(ROOT),
             )
         except OSError as exc:
-            raise ServerError(f"Nao foi possivel iniciar o llama-server: {exc}") from exc
+            if self._log_handle:
+                self._log_handle.close()
+            raise ServerError("Não foi possível iniciar o servidor. Execute --doctor.") from exc
+        if self._log_handle:
+            self._reader = threading.Thread(target=self._drain, args=(self.process.stdout,self._log_handle),daemon=True)
+            self._reader.start()
 
         if not self.wait_ready(timeout):
-            detail = self._log_tail()
             self.stop()
+            detail = self._log_tail()
             raise ServerError(
                 "O llama-server nao ficou pronto dentro do tempo limite.\n"
                 f"Porta: {self.config['port']}\n{detail}"
             )
         self.ready_at = time.monotonic()
+
+    @staticmethod
+    def _drain(pipe, log):
+        # Registra apenas categorias conhecidas, nunca uma linha recebida.
+        reasons = {b"out of memory":"Memória insuficiente", b"failed to allocate":"Falha de memória",
+                   b"address already in use":"Porta ocupada", b"invalid argument":"Argumento incompatível",
+                   b"failed to load model":"Erro ao carregar modelo", b"listening":"Servidor escutando"}
+        seen = set()
+        with pipe:
+            for line in pipe:
+                for token,reason in reasons.items():
+                    if token not in seen and token in line.lower():
+                        seen.add(token)
+                        log.write(reason+"\n")
 
     def wait_ready(self, timeout: float) -> bool:
         """Consulta /health até responder 200 ou estourar o tempo."""
@@ -212,6 +229,8 @@ class LlamaServer:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=10)
+        if self._reader:
+            self._reader.join(2)
         if self._log_handle is not None:
             self._log_handle.close()
             self._log_handle = None

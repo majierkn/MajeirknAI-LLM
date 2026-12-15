@@ -37,7 +37,7 @@
   <div id="empty" class="empty">
     <img src="./icons/icon-192.png" alt="" width="72" height="72">
     <h1>Majeirkn AI</h1>
-    <p>Assistente local, em portugu&ecirc;s do Brasil. Nada sai do seu aparelho.</p>
+    <p>Assistente local, em portugu&ecirc;s do Brasil. Conversas locais. Escolha um modo ou toque em ＋ para anexar texto.</p>
     <div class="suggestions">
       <button class="suggestion">Explique energia solar em 3 frases</button>
       <button class="suggestion">Escreva uma mensagem de parab&eacute;ns</button>
@@ -45,8 +45,8 @@
     </div>
   </div>
 
-  <button id="bottom" hidden>Voltar ao fim ↓</button>
-  <div id="tools"><button id="manage" aria-label="Opções da conversa">•••</button><select id="mode" aria-label="Modo de tarefa"></select><small id="budget"></small></div>
+
+  <div id="tools"><button id="manage" aria-label="Opções da conversa">•••</button><select id="mode" aria-label="Modo de tarefa"></select><small id="budget"></small><button id="bottom" aria-label="Voltar ao fim" hidden>Fim ↓</button></div>
   <footer id="composer">
     <button id="attach" aria-label="Biblioteca e memória">＋</button>
     <textarea id="input" aria-label="Mensagem" rows="1" placeholder="Escreva sua pergunta&hellip;"
@@ -76,14 +76,21 @@
       <input id="opt-max_tokens" type="range" min="64" max="1024" step="32" value="512">
     </label>
     <p class="hint">Os ajustes valem para as próximas respostas e ficam salvos neste aparelho.</p>
+    <label>Top-k <input type="number" min="1" max="200" id="top_k"></label>
+    <label>Min-p <input type="number" min="0" max="1" step="0.01" id="min_p"></label>
+    <label>Penalidade <input type="number" min="1" max="2" step="0.01" id="repeat_penalty"></label>
     <button id="reset">Restaurar padrões</button></details>
     <details><summary>Dados e privacidade</summary>
     <p>O histórico fica neste navegador ou aplicativo. Exporte antes de desinstalar.</p>
+    <label>Retenção <select id="retention"><option value="0">Sem prazo</option><option value="7">7 dias</option><option value="30">30 dias</option></select></label>
+    <p>Sem voz ou ditado quando o dispositivo não oferece um mecanismo local verificado.</p>
     <button id="backup">Exportar conversas</button>
     <label>Importar JSON <input type="file" id="import" accept=".json,application/json"></label>
     <button id="restore">Restaurar cópia anterior à migração</button>
     <button id="erase">Apagar conversas e cópia inicial</button>
     </details>
+    <p id="applied"></p>
+    <button id="models" hidden>Modelos e desempenho</button>
     <div class="model-info" id="model-info"></div>
   </section>
 
@@ -102,7 +109,7 @@
     <p>Fatos salvos serão usados nas próximas perguntas deste projeto.</p>
     <div id="facts"></div>
     <button id="remember">Salvar fato</button>
-    <p>Ferramentas locais</p><code>/calc 12 * 5<br>/converter 5 km m<br>/hora</code>
+    <p>Ferramentas locais</p><code>/juros 1000 5 2<br>/calc 12 * 5<br>/converter 5 km m<br>/hora</code>
   </dialog>
   <dialog id="options"><h2>Conversa</h2><div id="actions"></div><button id="close-options">Fechar</button></dialog>
   <script src="./storage.js"></script>

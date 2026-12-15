@@ -6,6 +6,7 @@ from majeirkn.local import tool, extract, rank
 
 class Local(unittest.TestCase):
     def test_tools(self):
+        self.assertIn("102,50 · Montante R$ 1102,50",tool("/juros","1000 5 2"))
         self.assertIn("14",tool("/calc","7 * 2"))
         self.assertIn("2000",tool("/converter","2 km m"))
         for value in ("1 / 0","2 ** 999","1 + eval()","1 + 999999999999999999"):

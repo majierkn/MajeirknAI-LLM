@@ -11,8 +11,8 @@ android {
         applicationId = "br.com.majeirkn.majeirknai"
         minSdk = 28          // Android 9.0: alinhado ao runtime Android NDK (API 28)
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.3.0"
+        versionCode = 3
+        versionName = "0.4.0-dev"
     }
 
     buildTypes {
@@ -46,6 +46,8 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.core:core-ktx:1.13.1")

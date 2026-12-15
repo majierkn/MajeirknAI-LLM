@@ -31,7 +31,7 @@ def select(system, history, budget, count):
 def prepare(client, cfg, params, system, history):
     props = client.props()
     limit = props.get("default_generation_settings", {}).get("n_ctx") or cfg["context_size"]
-    budget = limit - params["max_tokens"] - 96
+    budget = limit - (params["max_tokens"] if params["max_tokens"] > 0 else 512) - 96
     def count(messages):
         prompt = client._post("/apply-template", {"messages": messages,
             "chat_template_kwargs": params.get("chat_template_kwargs", {})})[1]["prompt"]

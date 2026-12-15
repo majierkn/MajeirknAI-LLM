@@ -127,6 +127,10 @@ def _validate(config: dict[str, Any]) -> None:
     for key in ("cache_type_k", "cache_type_v"):
         if config[key] not in CACHE_TYPES:
             raise ConfigError(f"{key} deve ser um de: {', '.join(sorted(CACHE_TYPES))}.")
+    if not _is_int(config["top_k"]) or not 0 <= config["top_k"] <= 10000:
+        raise ConfigError("top_k inválido.")
+    if not _is_number(config["min_p"]) or not 0 <= config["min_p"] <= 1:
+        raise ConfigError("min_p inválido.")
     if not _is_int(config["port"]) or not 1024 <= config["port"] <= 65535:
         raise ConfigError("port deve ser um inteiro entre 1024 e 65535.")
     if config["web_ui"] not in WEB_UI_MODES:

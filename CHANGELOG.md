@@ -15,3 +15,7 @@ IndexedDB com cópia e reversão, JSON v1 e Markdown, rascunhos, arquivo e vers�
 ## 4. Consulta local
 
 Biblioteca e memória por projeto no navegador. Terminal com arquivos escolhidos, PDF via Poppler e OCR de imagens via Tesseract. Pesquisa por sobreposição lexical com peso no título. Calculadora, conversão e hora sem eval. Passaram 53 testes Python, duas fontes no Chromium simulado, exclusão, isolamento temporário e leitura local de PDF e PNG sintéticos. No servidor real via --attach, Aurora retornou 12 de maio em vez da data de Bravo. A web retornou 27 e 54 em dois turnos. OCR em inglês no Linux não comprova disponibilidade ou qualidade em português no Android.
+
+## 5. Modelos e entrega 0.4.0-dev
+
+Catálogo comum com revisões e hashes, troca de modelo com validação, perfis Android e verificação dos assets em APK. CI ampliada para pull requests. As variantes compacta e offline passaram na verificação local de depuração. O cache de 128 MiB economizou memória e aumentou a espera no computador. Ficou restrito ao perfil Econômico. Resultados e regressões em evaluation/README.md.

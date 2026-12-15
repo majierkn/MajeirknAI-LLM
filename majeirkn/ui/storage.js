@@ -49,7 +49,8 @@ const storage = (() => {
       return legacy;
     } catch {
       warning("Migração indisponível. Originais preservados. Exporte antes de sair.");
-      return Array.isArray(legacy?.convs) && legacy.convs.every(c=>Array.isArray(c?.messages) && typeof c.title==="string") ? legacy : {convs:[]};
+      return Array.isArray(legacy?.convs) && legacy.convs.every(c=>Array.isArray(c?.messages) &&
+        c.messages.every(m=>typeof m?.content==="string") && typeof c.title==="string") ? legacy : {convs:[]};
     }
   }
   async function save({convs,currentId,settings,projects}) {

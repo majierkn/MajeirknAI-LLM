@@ -3,7 +3,7 @@
   "use strict";
 
   const byId = id => document.getElementById(id);
-  const initial = {temperature: defaults.temperature, top_p: defaults.top_p, max_tokens: defaults.max_tokens, theme:"auto", font:"100%"};
+  const initial = {top_k:defaults.top_k, min_p:defaults.min_p, repeat_penalty:defaults.repeat_penalty, retention:"0", temperature: defaults.temperature, top_p: defaults.top_p, max_tokens: defaults.max_tokens, theme:"auto", font:"100%"};
   let archived = false, deleted = null, follow = true;
   const mode = document.getElementById("mode");
   Object.keys(defaults.modes).forEach(name => mode.add(new Option(name, name)));
@@ -132,6 +132,7 @@
   /* --------------------------------------------------------------- render */
 
   function renderAll() {
+    byId("attach").title = project(currentConv()).docs.map(d=>d.name).join(", ") || "Anexar";
     byId("manage").textContent = currentConv()?.temporary ? "Temporária" : "•••";
     renderMessages();
     renderConvList();
@@ -143,7 +144,7 @@
     var query = document.getElementById("search").value.trim().toLowerCase();
     state.convs.slice().sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).forEach(function (conv) {
       if (!!conv.archived !== archived || conv.temporary) return;
-      if (query && !conv.title.toLowerCase().includes(query) &&
+      if (query && !(conv.project||"").toLowerCase().includes(query) && !conv.title.toLowerCase().includes(query) &&
           !conv.messages.some(function (msg) { return msg.content.toLowerCase().includes(query); })) { return; }
       var li = document.createElement("li");
       if (conv.id === state.currentId) { li.className = "active"; }
@@ -153,7 +154,7 @@
       var meta = document.createElement("div");
       meta.className = "m";
       var count = conv.messages.filter(function (m) { return m.role === "user"; }).length;
-      meta.textContent = count + (count === 1 ? " pergunta" : " perguntas");
+      meta.textContent = (conv.project ? conv.project+" · " : "") + count + (count === 1 ? " pergunta" : " perguntas");
       li.appendChild(title);
       li.appendChild(meta);
       li.tabIndex = 0;
@@ -223,9 +224,9 @@
         retry.onclick = function () { send(true); };
         node.wrap.appendChild(retry);
       }
-      if (msg.sources) msg.sources.forEach(source=>{
+      if (msg.role==="assistant" && msg.sources) msg.sources.forEach((source,i)=>{
         const doc=project(conv).docs.find(d=>d.id===source.id);
-        if (doc) action(node.wrap,doc.name+" · linha "+source.line,()=>alert(doc.chunks[source.index].text));
+        if (doc) action(node.wrap,"["+(i+1)+"] "+doc.name+" · linha "+source.line,()=>alert(doc.chunks[source.index].text));
       });
       const label = node.wrap.querySelector(".role");
       const status = {length:"Limite atingido", stopped:"Parado", failed:"Falha de conexão", pending:"Interrompida", done:"Concluído"};
@@ -267,6 +268,7 @@
 
   function setBusy(busy) {
     state.busy = busy;
+    if (window.AndroidFiles) AndroidFiles.postMessage(JSON.stringify({action:busy?"generating":"ready"}));
     el["btn-send"].hidden = busy;
     el["btn-stop"].hidden = !busy;
     el["btn-new"].disabled = busy;
@@ -300,11 +302,16 @@
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (props) {
         if (!props) { return; }
+        serverIdentity ||= props.model_alias;
         var path = props.model_path || "";
         var name = path.split("/").pop() || "modelo";
+        if (name === "model.gguf") name = "Qwen3.5-2B Q4_K_M";
+        el.status.title = name;
+        el.status.setAttribute("aria-label",name+" • "+el.status.textContent);
         var ctx = props.n_ctx || (props.default_generation_settings || {}).n_ctx || "?";
+        const current = props.default_generation_settings || {};
         el["model-info"].textContent =
-          "Modelo: " + name + "\nContexto: " + ctx + " tokens\nExecucao: local, offline";
+          "Modelo: " + name + "\nContexto: " + ctx + " tokens\nExecução local"+(current.n_threads ? " • "+current.n_threads+" threads":"");
       })
       .catch(function () { /* sem info */ });
   }
@@ -317,7 +324,7 @@
       temperature: state.settings.temperature,
       top_p: state.settings.top_p,
       max_tokens: state.settings.max_tokens,
-      repeat_penalty: defaults.repeat_penalty, top_k: defaults.top_k, min_p: defaults.min_p,
+      repeat_penalty: state.settings.repeat_penalty, top_k: state.settings.top_k, min_p: state.settings.min_p,
       chat_template_kwargs: { enable_thinking: false },
       cache_prompt: !currentConv().temporary
     };
@@ -393,6 +400,7 @@
       autoGrow();
     }
     const question = conv.messages[conv.messages.length-1];
+    if (!question || question.role!=="user") return;
     question.id ||= uid();
     question.attempt = uid();
     question.status = "pending";
@@ -415,6 +423,7 @@
       conv.messages.push({role:"assistant",id:uid(),content:local,status:"done",attempt:question.attempt});
       saveConvs();renderAll();return;
     }
+    question.sources=links;
     const persisted = saveConvs();
     setBusy(true);
     renderAll();
@@ -425,7 +434,7 @@
     scrollToEnd();
 
     const system = {role:"system", content:(systemPrompt + " " + defaults.modes[mode.value]).trim()};
-    const history=conv.messages.filter(m=>!m.excluded);
+    const history=documentMode ? [question] : conv.messages.filter(m=>!m.excluded || m===question);
     const facts=data.facts.join("; ");
     const evidence=sources.map((s,i)=>"["+(i+1)+"] "+s.name+" L"+s.line+" "+s.text).join("\n");
     if (evidence || facts) {
@@ -451,6 +460,7 @@
         scrollToEnd();
       });
     }); }).then(function (info) {
+      if (documentMode) answer=answer.replace(/\[(\d+)\]/g,(tag,n)=>+n>=1 && +n<=links.length ? tag : "[referência não verificada]");
       if (!answer.trim()) { throw new Error("O modelo não retornou texto. Tente novamente."); }
       delete question.status;
       conv.messages.push({ role: "assistant", id:uid(), attempt:question.attempt, sources:links, content: answer, status: info.finish === "length" ? "length" : "done",
@@ -459,7 +469,7 @@
     }).catch(function (err) {
       const status = err.name === "AbortError" ? "stopped" : "failed";
       question.status = status;
-      if (answer.trim()) conv.messages.push({role:"assistant",content:answer,status});
+      if (answer.trim()) conv.messages.push({role:"assistant",content:answer,status,id:uid(),attempt:question.attempt,sources:links});
       else conv.messages[conv.messages.length-1].status = status;
       if (err.name === "AbortError") {
         toast("Geração interrompida.");
@@ -486,6 +496,14 @@
   }
 
   function bindSettings() {
+    for (const k of ["top_k","min_p","repeat_penalty"]) {
+      const input=byId(k);
+      input.value=state.settings[k];
+      input.onchange=()=>{
+        if (input.validity.valid && input.value) {state.settings[k]=Number(input.value); saveSettings();}
+        else input.value=state.settings[k];
+      };
+    }
     ["temperature", "top_p", "max_tokens"].forEach(function (key) {
       var input = document.getElementById("opt-" + key);
       var label = document.getElementById("val-" + key);
@@ -599,12 +617,39 @@
     state.projects = saved.projects || {};
     state.currentId = saved.currentId;
     state.settings = {...initial,...saved.settings};
+    const bounds={temperature:[0.1,1.5],top_p:[0.1,1],max_tokens:[64,1024],top_k:[1,200],min_p:[0,1],repeat_penalty:[1,2]};
+    for (const [key,[low,high]] of Object.entries(bounds)) {
+      const value=state.settings[key];
+      if (!Number.isFinite(value) || value<low || value>high ||
+          (["max_tokens","top_k"].includes(key) && !Number.isInteger(value))) state.settings[key]=initial[key];
+    }
+    if (!["0","7","30"].includes(state.settings.retention)) state.settings.retention="0";
+    const expire=()=>{
+      if (+state.settings.retention>0) {
+        const cutoff=Date.now()-Number(state.settings.retention)*86400000;
+        state.convs=state.convs.filter(c=>c.temporary || !c.updated || c.updated>=cutoff);
+        if (!currentConv()) newConv();
+        saveConvs();renderAll();
+      }
+    };
+    expire();
+    byId("retention").value=state.settings.retention;
+    byId("retention").onchange=()=>{
+      if (state.busy || !confirm("Exporte antes. Apagar conversas fora do prazo agora e nas próximas aberturas?")) {
+        byId("retention").value=state.settings.retention;return;
+      }
+      state.settings.retention=byId("retention").value; expire();saveConvs();
+    };
     for (const key of ["theme","font"]) {
       byId(key).value = state.settings[key];
       byId(key).onchange = () => { state.settings[key]=byId(key).value; appearance(); saveConvs(); };
     }
     appearance();
-    byId("reset").onclick = () => {state.settings={...initial}; bindSettings(); appearance(); saveConvs();};
+    byId("reset").onclick = () => {
+      state.settings={...initial};
+      for (const key of ["theme","font","retention"]) byId(key).value=initial[key];
+      bindSettings(); appearance(); saveConvs();
+    };
     byId("archives").onclick = () => {archived=!archived; byId("archives").textContent=archived?"Recentes":"Arquivo"; renderConvList();};
     byId("undo").onclick = () => {state.convs.unshift(deleted); activate(deleted); deleted=null; byId("undo").hidden=true;};
     byId("temp").onclick = () => {if (!state.busy) {state.convs=state.convs.filter(c=>!c.temporary);newConv(true);}};
@@ -628,6 +673,8 @@
       event.target.value="";
     };
     byId("manage").onclick = manage;
+    byId("models").hidden = !window.AndroidFiles;
+    byId("models").onclick=()=>{ if (!state.busy) AndroidFiles.postMessage('{"action":"models"}'); };
     byId("attach").onclick = openLibrary;
     byId("document").onchange = async event => {
       const input=event.target, file=input.files[0], c=currentConv(), data=project(c);

@@ -27,6 +27,17 @@ class LlamaService : Service() {
         @Volatile var identity = ""
         @Volatile var failure = ""
         @Volatile var live = false
+        @Volatile var applied = ""
+        private var activeService: LlamaService? = null
+
+        fun updateWork(next: Phase) {
+            if (!live) return
+            phase = next
+            activeService?.let { service ->
+                service.wakeLock?.takeIf { it.isHeld }?.release()
+                if (next == Phase.GENERATING) service.wakeLock?.acquire(120000L)
+            }
+        }
         const val PORT = 8081
         const val ACTION_START = "br.com.majeirkn.action.START"
         const val ACTION_STOP = "br.com.majeirkn.action.STOP"
@@ -100,6 +111,7 @@ class LlamaService : Service() {
                 .redirectErrorStream(true)
                 .apply { environment()["LD_LIBRARY_PATH"] = nativeDir.absolutePath }
                 .start()
+            activeService = this
             live = true
             val started = requireNotNull(process)
             Thread {
@@ -157,20 +169,36 @@ class LlamaService : Service() {
     }
 
     private fun buildCommand(nativeDir: File, webDir: File, modelPath: String): List<String> {
-        val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceAtLeast(2)
+        val defaults = assets.open("webui/defaults.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
+        val profile = getSharedPreferences("models", MODE_PRIVATE).getInt("profile",1)
+        val memory = android.app.ActivityManager.MemoryInfo()
+        getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+        val hot = Build.VERSION.SDK_INT >= 29 && getSystemService(PowerManager::class.java)
+            .currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+        val economical = profile == 0 || hot || memory.lowMemory
+        val threads = if (economical) 2 else defaults.getInt("threads")
+        val context = if (!economical && profile == 2) 3072 else defaults.getInt("context_size")
+        val batch = if (economical) 256 else defaults.getInt("batch_size")
+        val micro = if (economical) 64 else defaults.getInt("ubatch_size")
+        val size = File(modelPath).length()/1000000
+        applied = "$size MB • $threads threads • contexto $context • batch $batch/$micro" +
+            if (economical) " • cache 128 MiB" else ""
         return listOf(
             File(nativeDir, "libllama-server.so").absolutePath,
             "--model", modelPath,
             "--alias", identity,
-            "--ctx-size", "2048",
+            "--ctx-size", context.toString(),
+            "--batch-size", batch.toString(),
+            "--ubatch-size", micro.toString(),
             "--threads", threads.toString(),
             "--host", "127.0.0.1",
+            "--cors-origins", "localhost",
             "--port", PORT.toString(),
             "--parallel", "1",
             "--no-warmup",
             "--reasoning-budget", "0",
             "--path", webDir.absolutePath,
-        )
+        ) + if (economical) listOf("--cache-ram", "128") else emptyList()
     }
 
     // --------------------------------------------------------------- parada
@@ -178,6 +206,7 @@ class LlamaService : Service() {
     private fun stopServer() {
         if (phase != Phase.ERROR) phase = Phase.STOPPED
         live = false
+        activeService = null
         process?.destroy()
         process = null
         wakeLock?.takeIf { it.isHeld }?.release()
@@ -189,6 +218,12 @@ class LlamaService : Service() {
     override fun onDestroy() {
         stopServer()
         super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL && live)
+            fail("Pouca memória. Feche outros aplicativos e use o perfil Econômico.")
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

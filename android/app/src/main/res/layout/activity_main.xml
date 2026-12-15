@@ -10,8 +10,9 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:id="@+id/loading">
     <LinearLayout
-        android:id="@+id/loading"
+
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"
@@ -52,5 +53,10 @@
             android:layout_marginTop="16dp"
             android:text="Escolher o arquivo GGUF"
             android:visibility="gone" />
+        <Button android:id="@+id/choose" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Modelos e desempenho" android:visibility="gone" />
+        <Button android:id="@+id/cancel" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Cancelar" android:visibility="gone" />
     </LinearLayout>
+    </ScrollView>
 </FrameLayout>

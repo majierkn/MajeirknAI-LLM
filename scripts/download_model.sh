@@ -3,12 +3,17 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODEL_DIR="$ROOT/models"
-MODEL_FILE="$MODEL_DIR/Qwen3.5-2B-Q4_K_M.gguf"
-MODEL_URL="https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF/resolve/377fa65bb36aa83414de1ab3b40f6f15b0324cdc/Qwen3.5-2B-Q4_K_M.gguf"
-
-# Um arquivo interrompido nunca deve ocupar o caminho usado pelo launcher.
+read -r NAME MODEL_URL MODEL_SHA256 SIZE < <(python3 - "$ROOT/majeirkn/ui/catalog.json" "${1:-0}" <<'PYTHON'
+import json,sys
+items=json.load(open(sys.argv[1]))["models"]
+idx=int(sys.argv[2])
+if not 0<=idx<len(items): sys.exit("Modelo desconhecido")
+m=items[idx]
+print(m["name"],m["source"]+"/resolve/"+m["revision"]+"/"+m["name"],m["sha256"],m["size"])
+PYTHON
+)
+MODEL_FILE="$MODEL_DIR/$NAME"
 PART="${MODEL_FILE}.part"
-MODEL_SHA256="a8b50de00b780c0f3c16f07cb041a1ecd678b6e22fd8cde91e57fe4b5031523b"
 valid_model() {
   [[ -f "$1" ]] && printf '%s  %s\n' "$MODEL_SHA256" "$1" | sha256sum -c -
 }
@@ -29,9 +34,9 @@ command -v curl >/dev/null 2>&1 || {
   exit 1
 }
 
-echo "Baixando Qwen3.5-2B Q4_K_M (aprox. 1,31 GB)."
+echo "Baixando $NAME ($SIZE bytes)."
 echo "Use Wi-Fi e mantenha espaço livre suficiente no armazenamento."
-curl --fail --location --retry 5 --retry-delay 3 --continue-at - \
+curl --proto "=https" --fail --location --retry 5 --retry-delay 3 --continue-at - \
   "$MODEL_URL" --output "$PART"
 
 if ! valid_model "$PART"; then

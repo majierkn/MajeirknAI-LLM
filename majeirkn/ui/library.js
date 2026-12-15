@@ -50,11 +50,20 @@ const library = (() => {
   function tool(query) {
     const [cmd,...args]=query.trim().split(/\s+/);
     if (cmd==="/hora") return "Relógio local · "+new Date().toLocaleString("pt-BR");
-    if (!["/calc","/converter"].includes(cmd)) return null;
+    if (!["/calc","/converter","/juros"].includes(cmd)) return null;
     const [x,op,y]=args;
     const number=v=>/^-?\d{1,12}([.,]\d{1,8})?$/.test(v)?Number(v.replace(",",".")):NaN;
     const a=number(x), b=number(y);
     let result;
+    if (cmd==="/juros") {
+      const rate=number(op);
+      if (args.length!==3 || !(rate>=0 && rate<=100 && a>0 && Number.isInteger(b) && b>=1 && b<=600))
+        throw Error("Use /juros capital taxa períodos. Exemplo: /juros 1000 5 2");
+      const total=a*(1+rate/100)**b;
+      if (total>1e12) throw Error("Resultado acima do limite.");
+      const money=n=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+      return "Calculadora local · Juros compostos\nRendimento: "+money(total-a)+"\nMontante: "+money(total);
+    }
     if (cmd==="/calc") {
       if (op==="+") result=a+b;
       if (op==="-") result=a-b;

@@ -33,8 +33,8 @@ class ChatClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
             raise ServerError(f"O servidor respondeu HTTP {exc.code}: {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise ServerError(f"Falha de conexao com o servidor: {exc.reason}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise ServerError("Falha de conexão com o servidor local.") from exc
         except json.JSONDecodeError as exc:
             raise ServerError(f"Resposta invalida do servidor: {exc}") from exc
 
@@ -82,8 +82,8 @@ class ChatClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
             raise ServerError(f"O servidor respondeu HTTP {exc.code}: {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise ServerError(f"Falha de conexao com o servidor: {exc.reason}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise ServerError("Falha de conexão com o servidor local.") from exc
 
         usage: dict[str, Any] = {}
         timings: dict[str, Any] = {}

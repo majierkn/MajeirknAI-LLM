@@ -1,32 +1,26 @@
-# Majeirkn AI 0.3.0 para Android
+# Android 0.4.0-dev
 
-O aplicativo usa o Qwen3.5-2B Q4_K_M em Android 9 ou superior com sistema ARM64. O servidor roda no próprio aparelho. A velocidade e a memória disponível variam conforme o dispositivo.
+Android 9 ou superior, ARM64. Os APKs locais são assinados com chave de depuração. Confira o SHA-256 do APK com SHA256SUMS.txt. A assinatura de distribuição e a validação em aparelho ainda estão pendentes.
 
-## Primeiro uso
+1. Exporte as conversas antes de atualizar e guarde os documentos originais. Se a assinatura anterior for diferente, o Android recusará a atualização. Desinstalar ou limpar dados apaga o histórico privado. Preserve a instalação até confirmar as cópias.
+2. Instale uma variante. O APK offline inclui Qwen3.5-2B Q4_K_M. O compacto precisa baixar ou importar o GGUF no primeiro uso. Reserve espaço para o modelo extraído, o arquivo temporário e eventual modelo anterior.
+3. Confira o modelo em Modelos e desempenho. Pare a geração e o serviço para trocar de modelo. Se a rede cair, tente novamente para retomar. Em caso de hash incorreto confira a revisão e o arquivo no [catálogo](../majeirkn/ui/catalog.json). Não renomeie outro modelo para passar pela verificação.
+4. Inicie o chat, pergunte quanto é 6 × 7 e teste em modo avião após a instalação completa. Se houver pouca memória ou calor, experimente Econômico. Pare pela notificação para liberar recursos. Se a porta estiver ocupada, encerre o servidor do Termux.
+5. Para reverter, exporte novamente, preserve os dados e use o APK anterior com assinatura compatível. Uma versão inferior pode exigir reinstalação. A versão antiga pode não importar o novo JSON. Guarde Markdown e confirme que consegue lê-lo antes de remover algo.
 
-- **APK offline** — o aplicativo instala automaticamente o modelo que vem no APK. Reserve cerca de 5 GB livres antes de baixar para acomodar o instalador, o aplicativo e a cópia privada do modelo.
-- **APK menor** — toque em **Baixar Qwen3.5-2B** com Wi-Fi ou em **Escolher o arquivo GGUF** para importar a mesma versão. Mantenha o app aberto. Se a conexão cair, toque novamente em baixar. A retomada depende do suporte do servidor a intervalos HTTP.
+## Compilar a partir da pasta android
 
-O aplicativo verifica os 1.312.165.056 bytes e o SHA-256 antes de substituir o arquivo anterior. O mesmo teste identifica modelos antigos na abertura. O arquivo exato é [Qwen3.5-2B-Q4_K_M.gguf](https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF/resolve/377fa65bb36aa83414de1ab3b40f6f15b0324cdc/Qwen3.5-2B-Q4_K_M.gguf).
-
-As versões de teste usam uma chave de depuração. Se a assinatura anterior for diferente, o Android bloqueará a atualização. Antes de desinstalar uma versão antiga, salve as conversas importantes, pois a desinstalação remove os dados privados.
-
-## Compilação
-
-Use JDK 17, Gradle 8.9, SDK Android 34, Build Tools 34.0.0, Bash, curl e readelf. Na pasta android, execute os comandos abaixo. A preparação verifica o pacote oficial llama.cpp b13267 para CPU ARM64 e as dependências nativas. O Android instala os binários em nativeLibraryDir.
+Use JDK 17, Android SDK 34, Gradle 8.9 e Python 3.11+. O Gradle sincroniza a interface do projeto. Comece com build/offline vazio e use apenas o GGUF indicado.
 
 ```bash
 bash prepare-runtime.sh
-gradle assembleDebug
-```
-
-Para incluir o modelo no APK, execute também os comandos abaixo. O arquivo de saída é substituído, então copie a versão menor antes se quiser manter as duas.
-
-```bash
-bash ../scripts/download_model.sh
+gradle testDebugUnitTest assembleDebug
+python ../scripts/verify_apk.py app/build/outputs/apk/debug/app-debug.apk
+cp app/build/outputs/apk/debug/app-debug.apk build/compact.apk
 mkdir -p build/offline
 cp ../models/Qwen3.5-2B-Q4_K_M.gguf build/offline/
 gradle assembleDebug -PofflineModel
+python ../scripts/verify_apk.py app/build/outputs/apk/debug/app-debug.apk --offline
 ```
 
-O resultado fica em `app/build/outputs/apk/debug/app-debug.apk`. O workflow APK Android ARM64 (CPU) produz a versão menor. Para validar no aparelho, abra a versão offline em modo avião, aguarde a instalação, envie duas perguntas relacionadas e reabra o aplicativo para conferir o histórico.
+Confira cada variante com apksigner verify e zipalign -c 4. Antes de distribuir, valide a política do serviço specialUse, a assinatura de produção, as licenças e o comportamento no aparelho.

@@ -15,6 +15,7 @@ async function selectContext(system, history, budget, count) {
   return {messages, size, omitted:false};
 }
 
+let serverIdentity;
 async function prepareContext(system, history, output, signal) {
   const post = async (path, body) => {
     const response = await fetch(path, {method:"POST", signal, headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
@@ -27,6 +28,9 @@ async function prepareContext(system, history, output, signal) {
     return (await post("/tokenize", {content:prompt, parse_special:true})).tokens.length;
   };
   const props = await fetch("/props", {signal}).then(r => r.json()).catch(() => ({}));
+  if (serverIdentity && props?.model_alias !== serverIdentity)
+    throw Error("O servidor mudou. Confira o modelo e recarregue antes de enviar o histórico.");
+  serverIdentity = props?.model_alias;
   const limit = props?.default_generation_settings?.n_ctx || defaults.context_size;
   const budget = limit - output - 96;
   let result, estimated = false;

@@ -3,17 +3,31 @@ name: APK Android ARM64 (CPU)
 on:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/apk.yml"
-      - "android/**"
-      - "majeirkn/ui/**"
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+          python scripts/defaults.py
+          git diff --exit-code majeirkn/ui
+          bash scripts/test_fast.sh
   build:
+    needs: test
     runs-on: ubuntu-24.04
     steps:
       - name: Baixar o projeto
@@ -39,7 +53,10 @@ jobs:
 
       - name: Compilar APK de depuracao
         working-directory: android
-        run: gradle assembleDebug --no-daemon
+        run: gradle testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Conferir APK
+        run: python3 scripts/verify_apk.py android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4

@@ -1,90 +1,34 @@
-# Majeirkn AI — LLM local
+# Majeirkn AI 0.4.0-dev
 
-Projeto para executar um modelo de linguagem localmente no Android/Termux, sem chave de API e sem enviar as conversas para um servidor remoto.
+Chat local em português com Qwen3.5-2B Q4_K_M e llama-server b13267. [Instalação Android](android/README.md) · [Modelo](MODEL_CARD.md) · [Resultados e limitações](evaluation/README.md) · [Histórico](CHANGELOG.md)
 
-## O que este projeto é
+## Termux e navegador
 
-- Chat em português no terminal ou no navegador com `python main.py --web`.
-- Na interface web, busque conversas pelo conteúdo, copie respostas e use **Tentar novamente** após falhas. O histórico fica no armazenamento local do navegador. Quando o contexto excede o limite do servidor, a interface tenta reenviar apenas as mensagens recentes.
-- O código do aplicativo Android e as instruções de compilação ficam em [android](android/README.md).
-- Inferência local com `llama.cpp`.
-- Modelo-base configurado: **Qwen3.5-2B Q4_K_M (GGUF)**.
-- Configuração conservadora inicial para um aparelho com 8 GB de RAM: contexto de 2.048 tokens e quatro threads. Ajuste depois de medir temperatura, memória e velocidade no aparelho.
-- O arquivo de pesos não vem dentro do ZIP: são aproximadamente 1,31 GB e devem ser baixados separadamente.
-
-## O que ele ainda não é
-
-Este pacote **não contém um LLM treinado do zero**, nem um APK Android. Ele é um protótipo de execução local que usa os pesos pré-treinados do Qwen3.5-2B. O nome Majeirkn AI, o prompt de sistema e o launcher são a camada inicial personalizada. Para mudar o conhecimento ou o comportamento profundamente, será necessário preparar um conjunto de dados e fazer fine-tuning em hardware adequado.
-
-## Requisitos
-
-- Android com Termux instalado de uma fonte confiável (projeto oficial do Termux ou F-Droid).
-- Arquitetura ARM64 (`arm64-v8a`).
-- Internet apenas durante a instalação/download inicial; depois da instalação e do download dos pesos, a geração é local.
-- Aproximadamente 1,31 GB para o arquivo GGUF, além do espaço necessário para compilar `llama.cpp` e armazenar os arquivos temporários.
-
-## Instalação no Termux
-
-Entre na pasta do projeto e execute:
+Extraia o código desta versão em uma pasta nova no diretório pessoal do Termux. Abra essa pasta. A instalação usa internet, compila o servidor e baixa cerca de 1,31 GB de pesos em uma etapa separada. Reserve espaço adicional para fontes, compilação e arquivos parciais.
 
 ```bash
-chmod +x run.sh scripts/*.sh
-bash scripts/install_termux.sh
+bash scripts/install.sh
+bash scripts/download_model.sh 0
+python main.py --doctor
+python main.py --new
 ```
 
-A compilação é feita no próprio aparelho e pode consumir bastante RAM, aquecer o telefone ou ser encerrada pelo Android. Feche aplicativos pesados, mantenha o aparelho ventilado e use `-j2` (já configurado) para reduzir o pico de consumo.
+Saia com Ctrl+D antes de executar outro comando na mesma porta. Use `python main.py --resume latest` para continuar ou `python main.py --web --no-browser` e abra http://127.0.0.1:8081 no navegador. Adicione à tela inicial para usar como PWA. A geração exige o servidor em execução. Feche o serviço do APK antes de iniciar o Termux. Use `--attach` apenas com um servidor local conhecido e compatível.
 
-Baixe o modelo:
+O instalador verifica o executável antes de trocar o link em ~/majeirkn-build/current. Verifique LLAMA_BUILD_DIR e LLAMA_SERVER se o diagnóstico apontar outra versão. A variável LLAMA_SERVER tem prioridade. Para usar um pacote de runtime, forneça MAJEIRKN_RUNTIME_URL de uma release oficial e MAJEIRKN_RUNTIME_SHA256 obtido de fonte confiável. O bootstrap usa main por padrão e recusa uma pasta existente. Esta versão local deve ser instalada da cópia fornecida.
 
-```bash
-bash scripts/download_model.sh
-```
+## Conversar e consultar
 
-Inicie a conversa:
+- Use /modo para escolher Geral, Estudo, Programação, Escrita ou Documentos. Use /retry para repetir e /temporaria para conversas temporárias. Interrompa a geração antes de trocar de conversa.
+- No modo Documentos da web, adicione TXT, Markdown ou código UTF-8 de até 2 MiB ao projeto. Abra a fonte para conferir. A busca lexical fornece até três trechos e pode perder sinônimos ou contradições. Revise ou apague os fatos que salvar explicitamente no projeto.
+- No terminal use /doc caminho e /desanexar. PDF com texto requer pdfinfo e pdftotext do Poppler, até 60 páginas e 8 MiB. Para PNG ou JPEG use /ocr caminho com Tesseract e dados de idioma instalados.
+- Experimente /calc 2 * 3, /converter 2 km m, /juros 1000 5 2 e /hora. Confira resultados importantes.
+- Ajuste model_path em config.json caso escolha outro GGUF com scripts/download_model.sh. Para regenerar padrões comuns execute python scripts/defaults.py com configuração pública. Nunca publique prompts privados.
 
-```bash
-python main.py
-```
+## Dados, atualização e reversão
 
-ou:
+Exporte conversas em JSON e Markdown antes de atualizar. No terminal use `/export conversa.json`, `/export conversa.md` e `/import conversa.json`. Guarde separadamente cópias de ~/.majeirkn (ou MAJEIRKN_HOME), documentos, fatos e configuração. O JSON de conversa não inclui a biblioteca. Proteja esses arquivos, que podem conter texto sensível.
 
-```bash
-bash run.sh
-```
+O terminal, cada navegador e a WebView têm históricos separados. Mantenha a mesma origem, inclusive porta. A migração para IndexedDB conserva os dados antigos até a limpeza. Confira as conversas antes de apagar qualquer cópia. Restaurar o legado pode descartar alterações recentes. Para voltar, abra a revisão a18c50f em outra pasta com cópias dos dados anteriores. Use Markdown para consulta se o formato novo for incompatível. Veja também as precauções do APK.
 
-Para sair, pressione `Ctrl+C`.
-
-## Ajustes
-
-Edite `config.json`:
-
-- `context_size`: comece em `2048`; não aumente antes de confirmar que há memória disponível.
-- `threads`: comece em `4`; mais threads nem sempre significam mais velocidade.
-- `temperature`: controla a variação das respostas.
-- `top_p`: controla a amostragem.
-- `system_prompt`: instruções permanentes da Majeirkn AI.
-
-Se `llama-cli` já estiver instalado em outro caminho, defina a variável `LLAMA_CLI` com o caminho completo antes de iniciar.
-
-## Privacidade e limites
-
-A inferência acontece localmente com o binário `llama.cpp` e o arquivo GGUF. Este launcher não inclui telemetria nem chamadas a APIs. A instalação e o download do modelo obviamente precisam de internet. A qualidade e a velocidade dependem do chip, da memória disponível, da temperatura do aparelho e da versão do runtime.
-
-Modelos pequenos podem errar fatos, cálculos ou instruções complexas. Não use as respostas como única fonte para decisões médicas, jurídicas ou financeiras.
-
-## Modelo-base e licença
-
-- Modelo original: [Qwen/Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B)
-- Conversão GGUF: [SoAIHQ/Qwen3.5-2B-GGUF](https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF)
-- Arquivo escolhido: `Qwen3.5-2B-Q4_K_M.gguf` (aprox. 1,31 GB).
-- Licença indicada pelo repositório do modelo: Apache-2.0. Consulte também os termos e a ficha do modelo original antes de redistribuir pesos.
-- Runtime: [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp), com documentação para Android.
-
-A conversão GGUF não significa que este projeto treinou ou criou os pesos originais. Créditos aos autores do Qwen e aos mantenedores do `llama.cpp`.
-
-## Próximas etapas sugeridas
-
-1. Validar execução, velocidade e uso de RAM no Galaxy M53.
-2. Criar uma interface Android nativa em Kotlin e integrar o backend C++ por JNI.
-3. Construir um dataset próprio em português e avaliar fine-tuning/LoRA em PC ou GPU na nuvem — não no telefone.
-4. Acrescentar histórico local, exportação de conversas e testes de qualidade.
+O servidor usa loopback sem autenticação por sessão. Outros processos locais podem alcançá-lo. Evite dispositivos compartilhados e não exponha a porta à rede. A instalação e o download de modelos precisam de rede. O chat usa inferência local. O histórico salvo pode exceder o contexto enviado ao modelo.

@@ -32,6 +32,7 @@ HELP_TEXT = """Comandos disponiveis:
   /temporaria        abre sessão sem gravação automática
   /import caminho    JSON v1 (exporte com /export nome.json)
   /retry             repete a última pergunta sem resposta
+  /juros 1000 5 2    capital, taxa percentual e períodos
   /calc 2 * 3        /converter 2 km m ou /hora
   /new [titulo]      comeca uma conversa nova
   /resume [id]       retoma uma conversa (sem id, pega a mais recente)
@@ -116,6 +117,12 @@ class Repl:
         if self.session.title == "Nova conversa" and text.strip():
             self.session.title = text.strip().splitlines()[0][:50] or "Nova conversa"
 
+    def _discard_slot(self):
+        name = self.session.slot_file
+        self.session.slot_file = None
+        if name and Path(name).name == name and name.startswith(self.session.id) and name.endswith(".slot"):
+            (config_mod.data_dir(self.config) / "slots" / name).unlink(missing_ok=True)
+
     def _save_slot(self) -> None:
         """Grava o cache de contexto para retomar a sessao sem reprocessar tudo."""
         if self.temporary or self.mode=="Documentos" or not self.config.get("use_slot_cache", True):
@@ -128,7 +135,7 @@ class Repl:
 
     def ask(self, text: str) -> str:
         """Envia a mensagem do usuario e imprime a resposta em streaming."""
-        self.session.slot_file = None
+        self._discard_slot()
         self.session.messages.append({"role": "user", "content": text})
         self._persist()
         parts: list[str] = []
@@ -214,7 +221,7 @@ class Repl:
             return False
         if name == "/help":
             print(HELP_TEXT)
-        elif name in {"/calc","/converter","/hora"}:
+        elif name in {"/calc","/converter","/hora","/juros"}:
             try:
                 print(local.tool(name,rest))
             except ValueError as error:
@@ -298,7 +305,11 @@ class Repl:
             state = self.session.slot_file or "(nenhum checkpoint salvo)"
             print(f"Checkpoint de contexto: {state}")
         elif name == "/clear":
+            if input("Exporte antes com /export. Apagar conversa e checkpoint? [s/N] ").lower() != "s":
+                return True
+            self._discard_slot()
             self.session.messages.clear()
+            self.session.title="Nova conversa"
             self._persist()
             print("Historico apagado. As instrucoes do sistema foram mantidas.")
         else:
@@ -330,6 +341,8 @@ class Repl:
         print(f"Conversa retomada: {session.id} ({turns} perguntas)")
 
         # Se existir checkpoint do contexto, restaura para nao reprocessar tudo.
+        if session.messages and session.messages[-1]["role"]=="user":
+            print("Pergunta recuperada:",session.messages[-1]["content"]," — use /retry")
         if session.slot_file and session.slot_file == self._slot_name() and self.config.get("use_slot_cache", True):
             if not self.server.restore_slot(session.slot_file):
                 print("Checkpoint incompativel; o contexto sera reprocessado normalmente.")
@@ -387,6 +400,9 @@ class Repl:
             config_mod.validate({**self.config, key:value})
         except config_mod.ConfigError as exc:
             print(exc)
+            return
+        if key=="max_tokens" and not 1 <= value <= self.config["context_size"]-96:
+            print("Limite de saída inválido.")
             return
         self.params[key] = value
         print(f"{key} = {value}")

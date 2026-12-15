@@ -1,6 +1,6 @@
 """Ferramentas determinísticas e pesquisa somente em arquivos escolhidos."""
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import hashlib
 import operator
 from pathlib import Path
@@ -17,6 +17,14 @@ def tool(cmd, args):
             raise ValueError("Número inválido")
         return Decimal(text.replace(",","."))
     x, op, y = args.split()
+    if cmd == "/juros":
+        principal,rate,periods = map(number,(x, op, y))
+        if not (0<principal and 0<=rate<=100 and 1<=periods<=600 and periods==int(periods)):
+            raise ValueError("Confira capital, taxa percentual e períodos.")
+        total = principal * (1+rate/100)**int(periods)
+        if total>10**12:
+            raise ValueError("Resultado acima do limite.")
+        return f"Calculadora local · Rendimento R$ {total-principal:.2f} · Montante R$ {total:.2f}".replace(".",",")
     if cmd == "/calc":
         fn = {"+":operator.add, "-":operator.sub, "*":operator.mul, "/":operator.truediv}.get(op)
         if not fn or (op=="/" and not number(y)):

@@ -7,6 +7,8 @@ encerra o processo. Os resultados ficam em <data_dir>/bench/.
 from __future__ import annotations
 
 import json
+import statistics
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,9 @@ from .server import LlamaServer, ServerError as ServerStartError, find_llama_ser
 # Variantes comparadas. Cada uma aplica overrides sobre o config.json.
 VARIANTS: dict[str, dict[str, Any]] = {
     "base": {},
+    "threads2": {"threads": 2},
+    "batch256": {"batch_size": 256},
+    "ubatch64": {"ubatch_size": 64},
     "threads6": {"threads": 6},
     "threads4": {"threads": 4},
     "fa_on": {"flash_attn": "on"},
@@ -55,9 +60,20 @@ def _run_turn(
         "max_tokens": max_tokens,
         "cache_prompt": True,
     }
-    result = client.chat_once(messages, params)
+    params.update(seed=42,chat_template_kwargs={"enable_thinking":False})
+    start = time.monotonic()
+    ttft = None
+    answer = ""
+    for event in client.chat_stream(messages, params):
+        if event["type"] == "delta":
+            if ttft is None:
+                ttft = time.monotonic()-start
+            answer += event["text"]
+        if event["type"] == "done":
+            result = event
     timings = result["timings"]
     return {
+        "answer":answer, "ttft_s":ttft,
         "prompt_tokens": result["usage"].get("prompt_tokens"),
         "completion_tokens": result["usage"].get("completion_tokens"),
         "prompt_ms": timings.get("prompt_ms"),
@@ -105,7 +121,7 @@ def run_variant(
         except ServerError as exc:
             return {**entry, "error": str(exc)}
 
-        messages.append({"role": "assistant", "content": "ok"})
+        messages.append({"role": "assistant", "content": first.pop("answer")})
         messages.append({"role": "user", "content": FOLLOWUP})
         try:
             second = _run_turn(client, messages, max_tokens)
@@ -114,6 +130,7 @@ def run_variant(
             return {**entry, "error": str(exc)}
 
         entry["turn1"] = first
+        second.pop("answer")
         entry["turn2_prefix_reuse"] = second
         entry["peak_rss_mb"] = server.peak_rss_mb()
     finally:
@@ -182,12 +199,21 @@ def main(
     entries = []
     for name in wanted:
         print(f"medindo {name} ...", flush=True)
-        entries.append(
-            run_variant(
-                name, VARIANTS[name], config, model_path, llama_server, data_dir, max_tokens
-            )
-        )
-        print(format_report([entries[-1]]), "\n", flush=True)
+        runs = []
+        for _ in range(3):
+            run = run_variant(name, VARIANTS[name], config, model_path, llama_server, data_dir, max_tokens)
+            runs.append(run)
+            if "error" in run:
+                break
+        entry = dict(runs[-1], samples=runs)
+        if "error" not in entry:
+            entry["summary"] = {}
+            for key in ("startup_s","ttft_s","peak_rss_mb","gen_tps","prompt_tps"):
+                values = [r.get(key,r["turn1"].get(key)) for r in runs]
+                if None not in values:
+                    entry["summary"][key] = dict(n=len(values),median=statistics.median(values),low=min(values),high=max(values))
+        entries.append(entry)
+        print(format_report([entry]), flush=True)
 
     report = format_report(entries)
     print(report)

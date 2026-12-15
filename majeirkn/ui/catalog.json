@@ -1,1 +1,55 @@
-{"version":1,"models":[{"name":"Qwen3.5-2B-Q4_K_M.gguf","source":"https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF","revision":"377fa65bb36aa83414de1ab3b40f6f15b0324cdc","license":"Apache-2.0","size":1312165056,"sha256":"a8b50de00b780c0f3c16f07cb041a1ecd678b6e22fd8cde91e57fe4b5031523b","architecture":"qwen35","quantization":"Q4_K_M","template":"GGUF","features":["chat","thinking"],"runtime":"b13267"}]}
+{
+  "version": 1,
+  "models": [
+    {
+      "name": "Qwen3.5-2B-Q4_K_M.gguf",
+      "source": "https://huggingface.co/SoAIHQ/Qwen3.5-2B-GGUF",
+      "revision": "377fa65bb36aa83414de1ab3b40f6f15b0324cdc",
+      "license": "Apache-2.0",
+      "size": 1312165056,
+      "sha256": "a8b50de00b780c0f3c16f07cb041a1ecd678b6e22fd8cde91e57fe4b5031523b",
+      "architecture": "qwen35",
+      "quantization": "Q4_K_M",
+      "template": "GGUF",
+      "features": [
+        "chat",
+        "thinking"
+      ],
+      "runtime": "b13267"
+    },
+    {
+      "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+      "source": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF",
+      "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+      "license": "Apache-2.0",
+      "size": 532517120,
+      "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+      "architecture": "qwen35",
+      "quantization": "Q4_K_M",
+      "template": "GGUF",
+      "features": [
+        "chat",
+        "thinking"
+      ],
+      "runtime": "b13267",
+      "experimental": true
+    },
+    {
+      "name": "Qwen3.5-4B-Q4_K_M.gguf",
+      "source": "https://huggingface.co/SoAIHQ/Qwen3.5-4B-GGUF",
+      "revision": "5f113e0dbe6862596f7f5927dbe583c592e887aa",
+      "license": "Apache-2.0",
+      "size": 2783447136,
+      "sha256": "2ebe6eb67cb92adeffc7073c48dd4e3baf79465ac650793dc751cad2b29cf219",
+      "architecture": "qwen35",
+      "quantization": "Q4_K_M",
+      "template": "GGUF",
+      "features": [
+        "chat",
+        "thinking"
+      ],
+      "runtime": "b13267",
+      "experimental": true
+    }
+  ]
+}
