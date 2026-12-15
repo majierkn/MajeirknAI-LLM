@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  trap 'echo "::error file=scripts/test_fast.sh,line=$LINENO::Falha em $BASH_COMMAND ${test:-}"' ERR
+fi
 cd "$(dirname "$0")/.."
 for f in run.sh scripts/*.sh android/prepare-runtime.sh dist/bootstrap.sh; do bash -n "$f"; done
 python3 -m unittest discover -s testes -p 'test_*.py'

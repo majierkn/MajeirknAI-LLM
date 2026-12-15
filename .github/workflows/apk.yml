@@ -20,12 +20,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: |
-          python -m pip install playwright==1.62.0
-          python -m playwright install --with-deps chromium
+      - name: Instalar Playwright
+        run: python -m pip install playwright==1.62.0
+      - name: Localizar Chrome do Ubuntu do GitHub
+        run: |
+          chrome="$(command -v google-chrome)"
+          "$chrome" --version
+          echo "CHROMIUM=$chrome" >> "$GITHUB_ENV"
+      - name: Conferir configuração gerada
+        run: |
           python scripts/defaults.py
           git diff --exit-code majeirkn/ui
-          bash scripts/test_fast.sh
+      - name: Testar Python, scripts e navegador
+        run: bash scripts/test_fast.sh
   build:
     needs: test
     runs-on: ubuntu-24.04
