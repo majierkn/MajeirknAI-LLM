@@ -13,5 +13,10 @@ python3 -m http.server 8791 --bind 127.0.0.1 --directory majeirkn/ui >/dev/null 
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for test in browser migration documents visual; do
-  python3 "testes/$test.py"
+  python3 "testes/$test.py" 2> >(while IFS= read -r line; do
+    echo "$line" >&2
+    if [[ ${GITHUB_ACTIONS:-} == true && "$line" == *"File "*"testes/"* ]]; then
+      echo "::error::$line"
+    fi
+  done)
 done

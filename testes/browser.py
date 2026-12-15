@@ -1,4 +1,4 @@
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 import os
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
@@ -16,18 +16,21 @@ with sync_playwright() as pw:
  p.route('**/health',lambda r:r.fulfill(json={'status':'ok'}))
  p.route('**/props',lambda r:r.fulfill(json={}))
  p.goto('http://127.0.0.1:8791/')
+ expect(p.locator('#status')).to_have_attribute('data-state','ok')
  assert not p.is_visible('#drawer')
  p.fill('#input','primeira')
  p.click('#btn-send')
  p.click('text=Tentar novamente')
- p.wait_for_selector('text=Saúde')
+ expect(p.locator('.ai:not(.pending)')).to_contain_text('Saúde')
  assert calls[0]==calls[1]
  p.fill('#input','segunda')
  p.press('#input','Enter')
  p.wait_for_selector('.ai:nth-child(4):not(.pending)')
  assert len(calls[-1])==2 and calls[-1][-1]['content']=='segunda'
  p.click('#btn-new')
+ expect(p.locator('#conv-list li')).to_have_count(2)
  p.reload()
+ expect(p.locator('#status')).to_have_attribute('data-state','ok')
  assert p.is_visible('#empty')
  p.click('#btn-menu')
  p.fill('#search','saúde')
